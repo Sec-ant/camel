@@ -2,7 +2,7 @@ import { t } from "./i18n.ts";
 // Page canvas: header with view controls, tool strip, the page image + preview patches in a
 // transformed stage, overlays on a screen-space canvas, and a status bar.
 
-import { signal, useSignalEffect } from "@preact/signals";
+import { batch, signal, useSignalEffect } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { Region } from "./model.ts";
 import { stampSegment } from "./brush.ts";
@@ -46,7 +46,9 @@ import {
   registerGestureCancellation,
   savePreferences,
   selectRegion,
+  selectUnresolved,
   selectedRegion,
+  selectedUnresolved,
   selection,
   setOverlay,
   setDraft,
@@ -94,7 +96,8 @@ export function fitView(mode: "page" | "width"): void {
   zoomMode.value = mode;
   savePreferences();
   const fit = mode === "page" ? fitPage : fitWidth;
-  view.value = fit(viewportSize.value, page, MARGIN);
+  const size = viewportSize.value;
+  view.value = fit(size, page, size.width < 480 ? 16 : MARGIN);
 }
 
 export function zoomTo(scale: number): void {
@@ -186,6 +189,7 @@ export function Canvas() {
   const pointer = useRef<number | null>(null);
   const frame = useRef(0);
   const fitted = useRef<number | null>(null);
+  const zoomedForCandidate = useRef(false);
 
   const page = doc.value;
   const index = pageIndex.value;
@@ -193,10 +197,10 @@ export function Canvas() {
   // Viewport size, and re-fit on resize unless the user chose a free zoom.
   useEffect(() => {
     const element = viewportRef.current!;
-    const observer = new ResizeObserver(() => {
+    const observer = new ResizeObserver(() => batch(() => {
       viewportSize.value = { width: element.clientWidth, height: element.clientHeight };
       if (zoomMode.peek() !== "free" && doc.peek()) fitView(zoomMode.peek() as "page" | "width");
-    });
+    }));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -209,12 +213,30 @@ export function Canvas() {
     fitView(zoomMode.peek() === "width" ? "width" : "page");
   });
 
-  // Keep the selected region on screen when it changes (keyboard or list selection).
+  // Keep the selected region or candidate in view, including when a panel resizes the canvas.
   useSignalEffect(() => {
-    const id = selection.value;
-    const region = doc.peek()?.regions.find((candidate) => candidate.id === id);
-    if (region && !gesture.current) {
-      view.value = reveal(view.value, viewportSize.value, region.bubble_bounds, MARGIN * 2);
+    const current = doc.value;
+    const regionId = selection.value;
+    const candidateId = selectedUnresolved.value;
+    const bounds = candidateId === null
+      ? current?.regions.find((region) => region.id === regionId)?.bubble_bounds
+      : current?.unresolved.find((candidate) => candidate.id === candidateId)?.bounds;
+    const size = viewportSize.value;
+    if (candidateId === null && zoomedForCandidate.current) {
+      zoomedForCandidate.current = false;
+      const mode = zoomMode.peek();
+      if (mode !== "free" && current) fitView(mode);
+    }
+    if (bounds && size.width > 0 && size.height > 0 && !gesture.current) {
+      const margin = Math.min(MARGIN * 2, size.width / 8, size.height / 8);
+      const currentView = view.peek();
+      const readableScale = Math.min(2, Math.min(160, size.width * 0.45) / bounds.width);
+      if (candidateId !== null && size.width < 600 && currentView.scale < readableScale) {
+        zoomedForCandidate.current = true;
+        view.value = fitRect(size, bounds, margin, readableScale);
+      } else {
+        view.value = reveal(currentView, size, bounds, margin);
+      }
     }
   });
 
@@ -238,7 +260,7 @@ export function Canvas() {
       overlays: overlays.value,
       tool: spaceHeld.value ? "pan" : tool.value,
       overrides: overrides.value,
-      hovered: hoveredUnresolved.value,
+      hovered: selectedUnresolved.value ?? hoveredUnresolved.value,
       draft: dragRect.value ?? draft.value?.bounds ?? null,
       cursor: cursor.value,
       brush: brushSize.value,
@@ -334,7 +356,7 @@ export function Canvas() {
         ? page.unresolved.find((item) => containsPoint(item.bounds, px, py))
         : undefined;
       if (hit) selectRegion(hit.id);
-      else if (candidate) hoveredUnresolved.value = candidate.id;
+      else if (candidate) void selectUnresolved(candidate.id);
       else {
         selectRegion(null);
         startPan();
@@ -559,19 +581,10 @@ function commitStroke(region: number, layer: "erase" | "interior", spans: Span[]
 
 function CanvasHead() {
   const page = doc.value;
-  const mode = MODES.find((item) => item.id === viewMode.value)!;
   const { scale } = view.value;
   return (
     <header class="canvas-head">
       <div class="head-row">
-        <p class="mono head-title">
-          {t("VIEW /")}{" "}{comparing.value ? t("Original") : t(mode.label)}
-          <span class="annotation">
-            {page ? `${page.width} × ${page.height} px` : ""}
-            {"  "}
-            {Math.round(scale * 100)}%
-          </span>
-        </p>
         <div class="buttons joined" role="radiogroup" aria-label={t("Display")} onKeyDown={onRadioGroupKey}>
           {MODES.map((item) => (
             <button
@@ -591,7 +604,36 @@ function CanvasHead() {
             </button>
           ))}
         </div>
-        <div class="buttons" role="group" aria-label={t("Zoom")}>
+        <span class="mono dim canvas-readout" title={page ? `${page.width} × ${page.height} px` : undefined}>
+          {comparing.value ? t("Original") : `${Math.round(scale * 100)}%`}
+        </span>
+        <details class="layer-menu" onBlur={(event) => {
+          const menu = event.currentTarget;
+          if (event.relatedTarget instanceof Node && !menu.contains(event.relatedTarget)) menu.open = false;
+        }} onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.stopPropagation();
+          const menu = event.currentTarget;
+          menu.open = false;
+          menu.querySelector("summary")?.focus();
+        }}>
+          <summary>{t("Layers")}</summary>
+          <div class="checks" role="group" aria-label={t("Overlays")}>
+            {OVERLAY_TOGGLES.map((item) => (
+              <label key={item.id} class="check" title={item.key ? `Toggle with ${item.key}` : undefined}>
+                <input
+                  type="checkbox"
+                  checked={overlays.value[item.id]}
+                  onChange={(event) => setOverlay(item.id, (event.currentTarget as HTMLInputElement).checked)}
+                />
+                {t(item.label)}
+                {item.id === "erase" && <span class="ink ink-erase" aria-hidden="true" />}
+                {item.id === "interior" && <span class="ink ink-interior" aria-hidden="true" />}
+              </label>
+            ))}
+          </div>
+        </details>
+        <div class="buttons canvas-zoom" role="group" aria-label={t("Zoom")}>
           <button type="button" class="button square" aria-label={t("Zoom out (−)")} title={t("Zoom out (−)")} onClick={() => zoomTo(scale / 1.25)}>
             −
           </button>
@@ -626,24 +668,6 @@ function CanvasHead() {
           >
             {t("Region")}</button>
         </div>
-      </div>
-      <div class="head-row">
-        <p class="mono head-label">{t("LAYERS")}</p>
-        <div class="checks" role="group" aria-label={t("Overlays")}>
-          {OVERLAY_TOGGLES.map((item) => (
-            <label key={item.id} class="check" title={item.key ? `Toggle with ${item.key}` : undefined}>
-              <input
-                type="checkbox"
-                checked={overlays.value[item.id]}
-                onChange={(event) => setOverlay(item.id, (event.currentTarget as HTMLInputElement).checked)}
-              />
-              {t(item.label)}
-              {item.id === "erase" && <span class="ink ink-erase" aria-hidden="true" />}
-              {item.id === "interior" && <span class="ink ink-interior" aria-hidden="true" />}
-            </label>
-          ))}
-        </div>
-        <p class="annotation head-hint">{t("Hold ` to compare with the original")}</p>
       </div>
     </header>
   );

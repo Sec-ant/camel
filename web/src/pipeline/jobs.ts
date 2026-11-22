@@ -33,6 +33,7 @@ export interface Job {
   readonly pages: readonly string[];
   readonly started: number;
   readonly workers: number;
+  readonly layoutReport: string | null;
   readonly progress: Progress;
   readonly log: LogLine[];
   status: JobStatus;
@@ -63,7 +64,7 @@ export function jobRunning(): boolean {
   return status === "running" || status === "cancelling" || status === "finalizing";
 }
 
-function startJob(kind: JobKind, title: string, pages: readonly string[], records: readonly string[], workers: number): Job {
+function startJob(kind: JobKind, title: string, pages: readonly string[], records: readonly string[], workers: number, layoutReport: string | null = null): Job {
   if (jobRunning()) throw new Error("Another job is running; wait for it or cancel it");
   const job: Job = {
     kind,
@@ -71,6 +72,7 @@ function startJob(kind: JobKind, title: string, pages: readonly string[], record
     pages,
     started: Date.now(),
     workers,
+    layoutReport,
     progress: new Progress(records),
     log: [],
     status: "running",
@@ -136,7 +138,8 @@ export async function runOperation(spec: JobSpec, title: string): Promise<void> 
     if (spec.kind === "export" && spec.target.download) await discardExport(spec.target);
     return;
   }
-  const job = startJob(spec.kind, title, session.index, session.index, 1);
+  const layoutReport = spec.kind === "check_layout" ? spec.options.output : null;
+  const job = startJob(spec.kind, title, session.index, session.index, 1, layoutReport);
   const font = session.font.bytes.slice(0);
   let refreshed = 0;
   let outcome: { result: OperationResult } | { error: unknown };

@@ -4,7 +4,7 @@ import { mock, test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import type { Edit, EditResult, PageDocument, Project, Region } from "../src/model.ts";
 import type { Session } from "../src/session.ts";
-import { applySuggestion, draft, flushForSnapshot, openPage, pageImage, pageIndex, registerDirtyField, registerGestureCancellation, saveState, selectRegion, selection, setDraft, start, submit, syncProject } from "../src/state.ts";
+import { applySuggestion, draft, flushForSnapshot, inspectorOpen, openPage, pageImage, pageIndex, registerDirtyField, registerGestureCancellation, saveState, selectRegion, selectedUnresolved, selection, setDraft, start, stepUnresolved, submit, syncProject } from "../src/state.ts";
 
 // Notices and previews are scheduled with timers; none of them needs to run here.
 mock.timers.enable({ apis: ["setTimeout"] });
@@ -164,4 +164,38 @@ test("a late image from a previous session cannot replace the current page image
   oldImage.resolve("stale image");
   await settle();
   assert.equal(pageImage.value?.url, "current image");
+});
+
+test("candidate review opens the inspector and advances across pages in reading order", async () => {
+  const candidate = (id: number) => ({
+    id, text: "Lettering to review", reason: "", words: [],
+    bounds: { x: 0, y: 0, width: 1, height: 1 },
+  });
+  const documents = [
+    { ...documentOf(0), unresolved: [candidate(4), candidate(9)] },
+    { ...documentOf(1), unresolved: [candidate(2)], preserve_original: true },
+    { ...documentOf(2), unresolved: [candidate(4)] },
+  ];
+  const book = {
+    ...project,
+    pages: documents.map((doc) => ({
+      ...summary(doc.index), preserve_original: doc.preserve_original, unresolved: doc.unresolved.length,
+    })),
+  };
+  page.hash = "#/1";
+  await start({ ...fake, project: () => book, page: async (index: number) => documents[index]! } as unknown as Session);
+  inspectorOpen.value = false;
+  await stepUnresolved();
+  assert.equal(inspectorOpen.value, true);
+  assert.equal(selectedUnresolved.value, 4);
+  await stepUnresolved();
+  assert.equal(selectedUnresolved.value, 9);
+  await stepUnresolved();
+  assert.equal(pageIndex.value, 2);
+  assert.equal(selectedUnresolved.value, 4);
+  await stepUnresolved();
+  assert.equal(pageIndex.value, 0);
+  assert.equal(selectedUnresolved.value, 4);
+  await openPage(1);
+  assert.equal(selectedUnresolved.value, null);
 });

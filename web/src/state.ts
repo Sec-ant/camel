@@ -2,7 +2,7 @@
 
 import { batch, computed, signal } from "@preact/signals";
 import type { Edit, EditResult, PageDocument, Preview, Project, Region } from "./model.ts";
-import { type AuditFailure, type ReviewItem, REPORTS, auditFailures, auditItems, itemsByPage, latestReport, termItems } from "./reports.ts";
+import { type AuditFailure, type LayoutIssue, type ReviewItem, REPORTS, auditFailures, auditItems, itemsByPage, latestReport, layoutIssues, termItems } from "./reports.ts";
 import type { Session } from "./session.ts";
 import { HostError } from "./storage/store.ts";
 import { type PageFilter, adjacentMatch } from "./pages.ts";
@@ -81,6 +81,7 @@ export const openMode = signal<"open" | "new">("new");
 /** Review items of the latest audit and check-terms reports, by record file name. */
 export const reviewItems = signal<ReadonlyMap<string, readonly ReviewItem[]>>(new Map());
 export const reviewFailures = signal<readonly AuditFailure[]>([]);
+export const layoutReview = signal<{ path: string; issues: readonly LayoutIssue[] } | null>(null);
 /** Paths of the reports `reviewItems` came from. */
 export const reviewSources = signal<{ readonly audit: string | null; readonly terms: string | null }>({
   audit: null,
@@ -99,6 +100,9 @@ export const preview = signal<Preview | null>(null);
 export const previewBusy = signal(false);
 export const selection = signal<number | null>(null);
 export const hoveredUnresolved = signal<number | null>(null);
+export const selectedUnresolved = signal<number | null>(null);
+export const inspectorOpen = signal(innerWidth > 900);
+export const showIssueLog = signal(false);
 export const tool = signal<Tool>("select");
 export const brushSize = signal(preferences.brushSize);
 export const viewMode = signal<ViewMode>(preferences.viewMode);
@@ -122,12 +126,17 @@ const pageDrafts = new Map<number, Draft>();
 
 /** Updates the current page's unsaved new-region draft. */
 export function setDraft(value: Draft | null): void {
-  if (value) pageDrafts.set(pageIndex.value, value);
-  else pageDrafts.delete(pageIndex.value);
-  draft.value = value;
+  batch(() => {
+    if (value) {
+      pageDrafts.set(pageIndex.value, value);
+      showInspector();
+    } else pageDrafts.delete(pageIndex.value);
+    draft.value = value;
+  });
 }
 export const pageFilter = signal<PageFilter>("all");
-export const railOpen = signal(preferences.railOpen);
+export const railOpen = signal(innerWidth > 900 && preferences.railOpen);
+let desktopRailOpen = preferences.railOpen;
 export const helpOpen = signal(false);
 /** Field the inspector should focus after the next render ("translation" or "source"). */
 export const focusRequest = signal<{ field: "translation" | "draft"; region: number | null } | null>(
@@ -141,10 +150,28 @@ export const selectedRegion = computed<Region | null>(() => {
 
 export function savePreferences(): void {
   persist("preferences", {
-    railOpen: railOpen.value,
+    railOpen: desktopRailOpen,
     brushSize: brushSize.value,
     viewMode: viewMode.value,
     zoomMode: zoomMode.value,
+  });
+}
+
+export function togglePageList(): void {
+  const open = !railOpen.value;
+  railOpen.value = open;
+  if (innerWidth > 900) {
+    desktopRailOpen = open;
+    savePreferences();
+  } else if (open) {
+    inspectorOpen.value = false;
+  }
+}
+
+export function resizePanels(wide: boolean): void {
+  batch(() => {
+    inspectorOpen.value = wide;
+    railOpen.value = wide && desktopRailOpen;
   });
 }
 
@@ -304,6 +331,7 @@ async function loadReviews(): Promise<void> {
   const names = await store.list(REPORTS);
   const audit = latestReport(names, "audit");
   const terms = latestReport(names, "terms");
+  const layout = latestReport(names, "layout");
   const decoder = new TextDecoder();
   const read = async <T>(path: string | null, parse: (json: string) => T, empty: T): Promise<T> => {
     const stored = path ? await store.read(path) : null;
@@ -317,10 +345,12 @@ async function loadReviews(): Promise<void> {
   };
   const review = await read(audit, (json) => ({ items: auditItems(json), failures: auditFailures(json) }), { items: [], failures: [] });
   const items = [...review.items, ...(await read(terms, termItems, []))];
+  const layoutItems = await read(layout, layoutIssues, null);
   if (session !== owner) return;
   batch(() => {
     reviewItems.value = itemsByPage(items);
     reviewFailures.value = review.failures;
+    layoutReview.value = layout && layoutItems ? { path: layout, issues: layoutItems } : null;
     reviewSources.value = { audit, terms };
   });
 }
@@ -357,6 +387,9 @@ function acceptDocument(page: PageDocument): void {
       !page.unresolved.some((candidate) => candidate.id === hoveredUnresolved.value)
     ) {
       hoveredUnresolved.value = null;
+    }
+    if (selectedUnresolved.value !== null && !page.unresolved.some((candidate) => candidate.id === selectedUnresolved.value)) {
+      selectedUnresolved.value = null;
     }
   });
 }
@@ -418,13 +451,13 @@ let loadToken = 0;
 let navigationToken = 0;
 let selectionToken = 0;
 
-export async function openPage(index: number, region: number | null = null): Promise<void> {
+export async function openPage(index: number, region: number | null = null): Promise<boolean> {
   const owner = session;
   const pages = project.value?.pages;
-  if (!owner || !pages || index < 0 || index >= pages.length) return;
+  if (!owner || !pages || index < 0 || index >= pages.length) return false;
   const navigation = ++navigationToken;
   selectionToken++;
-  if (!(await flushFields()) || navigation !== navigationToken || session !== owner) return;
+  if (!(await flushFields()) || navigation !== navigationToken || session !== owner) return false;
   cancelActiveGesture();
   const token = ++loadToken;
   previewToken++;
@@ -437,6 +470,8 @@ export async function openPage(index: number, region: number | null = null): Pro
     pageIndex.value = index;
     selection.value = region;
     hoveredUnresolved.value = null;
+    selectedUnresolved.value = null;
+    showIssueLog.value = false;
     overrides.value = new Map();
     draft.value = pageDrafts.get(index) ?? null;
     loadError.value = null;
@@ -445,12 +480,14 @@ export async function openPage(index: number, region: number | null = null): Pro
   try {
     void loadImage(owner, index);
     const page = await owner.page(index);
-    if (token !== loadToken || session !== owner) return;
+    if (token !== loadToken || session !== owner) return false;
     acceptDocument(page);
+    if (selection.value !== null || draft.value !== null) showInspector();
     schedulePreview(0);
+    return navigation === navigationToken;
   } catch (error) {
-    if (token !== loadToken) return;
-    loadError.value = error instanceof Error ? error.message : String(error);
+    if (token === loadToken) loadError.value = error instanceof Error ? error.message : String(error);
+    return false;
   }
 }
 
@@ -492,10 +529,46 @@ export async function selectRegion(id: number | null): Promise<boolean> {
   if (token !== selectionToken || pageIndex.value !== index || session !== currentSession) return false;
   batch(() => {
     selection.value = id;
+    selectedUnresolved.value = null;
+    showIssueLog.value = false;
     draft.value = null;
+    if (id !== null) showInspector();
   });
   writeHash();
   return true;
+}
+
+export function showInspector(): void {
+  if (innerWidth <= 900) railOpen.value = false;
+  inspectorOpen.value = true;
+}
+
+export async function selectUnresolved(id: number): Promise<void> {
+  if (!(await selectRegion(null))) return;
+  if (!doc.value?.unresolved.some((candidate) => candidate.id === id)) return;
+  batch(() => {
+    selectedUnresolved.value = id;
+    showInspector();
+  });
+}
+
+/** Continue in reading order, wrapping to the first page with candidates. */
+export async function stepUnresolved(nextIndex?: number): Promise<void> {
+  const page = doc.value;
+  const pages = project.value?.pages;
+  if (!page || !pages) return;
+  const candidates = page.preserve_original ? [] : page.unresolved;
+  const current = candidates.findIndex((candidate) => candidate.id === selectedUnresolved.value);
+  const candidate = candidates[nextIndex ?? current + 1];
+  if (candidate) {
+    await selectUnresolved(candidate.id);
+    return;
+  }
+  const next = adjacentMatch(pages, page.index, 1, "unresolved") ?? adjacentMatch(pages, -1, 1, "unresolved");
+  if (next === null) return;
+  if (next !== page.index && !(await openPage(next))) return;
+  const first = doc.value?.unresolved[0];
+  if (first) await selectUnresolved(first.id);
 }
 
 export async function stepRegion(direction: 1 | -1): Promise<boolean> {
@@ -605,6 +678,7 @@ export async function start(opened: Session): Promise<void> {
   if (previous && previous !== opened) previous.dispose(opened.comicId);
   batch(() => {
     project.value = opened.project();
+    layoutReview.value = null;
     doc.value = null;
     preview.value = null;
     pageImage.value = null;

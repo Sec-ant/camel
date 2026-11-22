@@ -11,7 +11,7 @@ import type { JobSpec, OperationKind } from "./pipeline/protocol.ts";
 import { onRadioGroupKey } from "./radio.ts";
 import { reportPath } from "./reports.ts";
 import { type ServiceOptions, type Settings, loadSettings, serviceOptions } from "./settings.ts";
-import { activeSession, announce, openPage, project, reviewFailures, reviewItems, reviewSources, view } from "./state.ts";
+import { activeSession, announce, openPage, project, reviewFailures, reviewItems, reviewSources, showInspector, showIssueLog, view } from "./state.ts";
 import { chooseExportTarget, chooseProject, chooseTextFile, tier } from "./storage/files.ts";
 import type { StoreDescriptor } from "./storage/store.ts";
 
@@ -82,9 +82,14 @@ const masks = signal(true);
 const allowPartial = signal(true);
 const exportReport = signal(true);
 
-function goToPage(index: number): void {
+function goToPage(index: number, region?: number | null): void {
   view.value = "main";
-  void openPage(index);
+  void openPage(index, region).then((opened) => {
+    if (opened && region === null) {
+      showInspector();
+      showIssueLog.value = true;
+    }
+  });
 }
 
 export function JobsScreen() {
@@ -209,9 +214,12 @@ export function JobsScreen() {
           <p class="helper">{t(operation.note)}</p>
           <Options operation={operation.id} jobs={jobs} />
           {blocked && <p class="alert form-status">{t(blocked)}</p>}
+          {operation.service && typeof service === "string" && <button type="button" class="button inverse run-button"
+            onClick={() => (view.value = "settings")}>{t("Configure translation service")}</button>}
           <button
             type="button"
             class="button inverse run-button"
+            hidden={operation.service && typeof service === "string"}
             disabled={blocked !== null || !settings}
             onClick={() => void run().catch((error: unknown) => announce(errorMessage(error), "error"))}
           >

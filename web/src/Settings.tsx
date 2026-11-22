@@ -139,7 +139,7 @@ export function SettingsScreen() {
   return (
     <main class="form-screen">
       <form
-        class="open-panel"
+        class="open-panel workbench-settings"
         aria-labelledby="settings-title"
         onSubmit={(event) => {
           event.preventDefault();
@@ -162,19 +162,6 @@ export function SettingsScreen() {
             <span>{t("Model")}</span>
             <input class="text-input mono" type="text" spellcheck={false} {...text("model")} />
           </label>
-          <label class="form-row">
-            <span>{t("Fallback model")}</span>
-            <input
-              class="text-input mono"
-              type="text"
-              spellcheck={false}
-              placeholder={t("None")}
-              aria-describedby="fallback-hint"
-              {...text("fallback_model")}
-            />
-          </label>
-          <p id="fallback-hint" class="helper form-hint">
-            {t("Used when the preferred model stays unavailable or cannot finish a reply.")}</p>
           <div class="form-row">
             <label for="api-key">{t("API key")}</label>
             <span class="input-with-button">
@@ -201,88 +188,108 @@ export function SettingsScreen() {
               onChange={(event) => update("text_only", (event.currentTarget as HTMLInputElement).checked)}
             />
             {t("Text only: translate OCR without page images or visual corrections")}</label>
-          <div class="field">
-            <label for="prompt-template">{t("Prompt template")}</label>
-            <textarea
-              id="prompt-template"
-              class="code prompt"
-              rows={6}
-              spellcheck={false}
-              placeholder={t("Empty: the built-in prompt")}
-              value={draft.prompt}
-              onInput={(event) => update("prompt", (event.currentTarget as HTMLTextAreaElement).value)}
-            />
-          </div>
-          <div class="field">
-            <label for="variables">{t("Variables")}</label>
-            <textarea
-              id="variables"
-              class="code"
-              rows={3}
-              spellcheck={false}
-              placeholder='{"series": "Invincible"}'
-              value={json.variables}
-              onInput={(event) => {
-                setJson({ ...json, variables: (event.currentTarget as HTMLTextAreaElement).value });
-                setDirty(true);
-              }}
-            />
-            <p class="helper">{t("JSON object of template variables (strings).")}</p>
-          </div>
-          <div class="field">
-            <label for="request-options">{t("Request options")}</label>
-            <textarea
-              id="request-options"
-              class="code"
-              rows={3}
-              spellcheck={false}
-              placeholder='{"temperature": 0.3}'
-              value={json.request_options}
-              onInput={(event) => {
-                setJson({ ...json, request_options: (event.currentTarget as HTMLTextAreaElement).value });
-                setDirty(true);
-              }}
-            />
-            <p class="helper">{t("Extra fields for every request body; model, messages and stream are set by Camel.")}</p>
-          </div>
         </fieldset>
 
-        <fieldset class="group" disabled={!loaded}>
-          <legend>{t("Runs")}</legend>
-          <label class="form-row">
-            <span>{t("Jobs")}</span>
-            <input
-              class="number mono"
-              type="number"
-              min={1}
-              step={1}
-              value={draft.jobs}
-              onInput={(event) => update("jobs", Number((event.currentTarget as HTMLInputElement).value))}
-            />
-          </label>
-          <p class="helper form-hint">{t("Concurrent scenes when translating, batches when preparing, groups when auditing.")}</p>
-          <label class="check">
-            <input
-              type="checkbox"
-              checked={draft.cache}
-              onChange={(event) => update("cache", (event.currentTarget as HTMLInputElement).checked)}
-            />
-            {t("Reuse validated responses from the project cache")}</label>
-        </fieldset>
+        <details class="settings-advanced">
+          <summary>{t("Advanced settings")}</summary>
+          <fieldset class="group" disabled={!loaded}>
+            <legend>{t("Model and request options")}</legend>
+            <label class="form-row">
+              <span>{t("Fallback model")}</span>
+              <input
+                class="text-input mono"
+                type="text"
+                spellcheck={false}
+                placeholder={t("None")}
+                aria-describedby="fallback-hint"
+                {...text("fallback_model")}
+              />
+            </label>
+            <p id="fallback-hint" class="helper form-hint">
+              {t("Used when the preferred model stays unavailable or cannot finish a reply.")}</p>
+            <div class="field">
+              <label for="prompt-template">{t("Prompt template")}</label>
+              <textarea
+                id="prompt-template"
+                class="code prompt"
+                rows={6}
+                spellcheck={false}
+                placeholder={t("Empty: the built-in prompt")}
+                value={draft.prompt}
+                onInput={(event) => update("prompt", (event.currentTarget as HTMLTextAreaElement).value)}
+              />
+            </div>
+            <div class="field">
+              <label for="variables">{t("Variables")}</label>
+              <textarea
+                id="variables"
+                class="code"
+                rows={3}
+                spellcheck={false}
+                placeholder='{"series": "Invincible"}'
+                value={json.variables}
+                onInput={(event) => {
+                  setJson({ ...json, variables: (event.currentTarget as HTMLTextAreaElement).value });
+                  setDirty(true);
+                }}
+              />
+              <p class="helper">{t("JSON object of template variables (strings).")}</p>
+            </div>
+            <div class="field">
+              <label for="request-options">{t("Request options")}</label>
+              <textarea
+                id="request-options"
+                class="code"
+                rows={3}
+                spellcheck={false}
+                placeholder='{"temperature": 0.3}'
+                value={json.request_options}
+                onInput={(event) => {
+                  setJson({ ...json, request_options: (event.currentTarget as HTMLTextAreaElement).value });
+                  setDirty(true);
+                }}
+              />
+              <p class="helper">{t("Extra fields for every request body; model, messages and stream are set by Camel.")}</p>
+            </div>
+          </fieldset>
 
-        <fieldset class="group">
-          <legend>{t("CLI configuration")}</legend>
-          <p class="helper">
-            {t("Import or export the")}{" "}<span class="mono">translation</span> {t("section of the CLI's config.json. The API key and the prompt template stay out of it: the CLI reads them from their own files.")}</p>
-          <div class="buttons">
-            <button type="button" class="button" onClick={() => void importFile()}>
-              {t("Import config.json…")}</button>
-            <button type="button" class="button" onClick={exportFile}>
-              {t("Export config.json")}</button>
-          </div>
-        </fieldset>
+          <fieldset class="group" disabled={!loaded}>
+            <legend>{t("Runs")}</legend>
+            <label class="form-row">
+              <span>{t("Jobs")}</span>
+              <input
+                class="number mono"
+                type="number"
+                min={1}
+                step={1}
+                value={draft.jobs}
+                onInput={(event) => update("jobs", Number((event.currentTarget as HTMLInputElement).value))}
+              />
+            </label>
+            <p class="helper form-hint">{t("Concurrent scenes when translating, batches when preparing, groups when auditing.")}</p>
+            <label class="check">
+              <input
+                type="checkbox"
+                checked={draft.cache}
+                onChange={(event) => update("cache", (event.currentTarget as HTMLInputElement).checked)}
+              />
+              {t("Reuse validated responses from the project cache")}</label>
+          </fieldset>
 
-        <div class="open-actions">
+          <fieldset class="group">
+            <legend>{t("CLI configuration")}</legend>
+            <p class="helper">
+              {t("Import or export the")}{" "}<span class="mono">translation</span> {t("section of the CLI's config.json. The API key and the prompt template stay out of it: the CLI reads them from their own files.")}</p>
+            <div class="buttons">
+              <button type="button" class="button" onClick={() => void importFile()}>
+                {t("Import config.json…")}</button>
+              <button type="button" class="button" onClick={exportFile}>
+                {t("Export config.json")}</button>
+            </div>
+          </fieldset>
+        </details>
+
+        <div class="open-actions settings-actions">
           <p class={status?.tone === "error" ? "alert form-status" : "helper"} role="status">
             {status?.text ?? (dirty ? t("Unsaved changes") : "")}
           </p>

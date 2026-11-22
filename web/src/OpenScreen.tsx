@@ -82,10 +82,10 @@ export function OpenScreen() {
   return (
     <main class="open-screen">
       <div class="buttons joined mode-switch" role="group" aria-label={t("Project")}>
-        <button type="button" class="button" disabled={busy} aria-pressed={mode === "open"} onClick={() => { interacted.current = true; openMode.value = "open"; }}>
-          {t("Open project")}</button>
         <button type="button" class="button" disabled={busy} aria-pressed={mode === "new"} onClick={() => { interacted.current = true; openMode.value = "new"; }}>
-          {t("New project")}</button>
+          {t("Import a comic")}</button>
+        <button type="button" class="button" disabled={busy} aria-pressed={mode === "open"} onClick={() => { interacted.current = true; openMode.value = "open"; }}>
+          {t("Open existing project")}</button>
       </div>
       {/* Both stay mounted so choices (and a running analysis view) survive switching. */}
       <div class="open-mode" hidden={mode !== "open"}>
@@ -94,7 +94,7 @@ export function OpenScreen() {
       <div class="open-mode" hidden={mode !== "new"}>
         {advanced ? <><button class="link" type="button" disabled={busy} onClick={() => setAdvanced(false)}>{t("Back to open comic")}</button><NewProject /></> : (
           <section class="open-panel" aria-labelledby="comic-title">
-            <div class="section-head"><h2 id="comic-title">{t("Open a comic")}</h2></div>
+            <div class="section-head"><h2 id="comic-title">{t("Choose a comic file or folder")}</h2></div>
             <p class="helper pad">{t("Choose a CBZ/ZIP, CBR/RAR, PNG, JPEG, or image folder. Read it now and analyze it when you are ready to edit.")}</p>
             <div class="open-actions"><div class="buttons">
               <button class="button inverse" type="button" onClick={() => void chooseComic(false)}>{t("Choose file…")}</button>

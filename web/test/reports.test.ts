@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { auditFailures, auditItems, itemsByPage, latestReport, replaceRetainedTerm, reportPath, termItems } from "../src/reports.ts";
+import { auditFailures, auditItems, itemsByPage, latestReport, layoutIssues, replaceRetainedTerm, reportPath, termItems } from "../src/reports.ts";
 
 test("report paths sort by local time and the latest of a kind is found", () => {
   const first = reportPath("audit", new Date(2026, 10, 5, 9, 3, 7, 120));
@@ -17,6 +17,23 @@ test("partial audit reports retain the failed groups and their pages", () => {
   const failures = [{ kind: "validation", pages: ["00001.json", "00002.json"], error: "invalid response" }];
   assert.deepEqual(auditFailures(JSON.stringify({ audit_issues: [], audit_failures: failures })), failures);
   assert.deepEqual(auditFailures(JSON.stringify({ audit_issues: [] })), []);
+});
+
+test("layout report items retain their page and optional region for navigation", () => {
+  const noFit = { kind: "no_fit", region_id: 7, detail: "Text does not fit" };
+  const pageError = { kind: "page_error", region_id: null, detail: "Image missing" };
+  const report = {
+    schema_version: 1,
+    pages: [
+      { page: "00001.json", issues: [] },
+      { page: "00002.json", issues: [noFit] },
+      { page: "00003.json", issues: [pageError] },
+    ],
+  };
+  assert.deepEqual(layoutIssues(JSON.stringify(report)), [
+    { page: "00002.json", ...noFit },
+    { page: "00003.json", ...pageError },
+  ]);
 });
 
 test("audit issues become items with the model's replacement translation", () => {

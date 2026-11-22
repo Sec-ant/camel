@@ -262,11 +262,10 @@ export function drawOverlay(context: CanvasRenderingContext2D, scene: OverlaySce
     context.globalAlpha = 1;
   }
 
-  if (scene.overlays.unresolved) {
-    for (const candidate of doc.unresolved) {
-      const hovered = candidate.id === scene.hoveredUnresolved;
-      twoTone(context, candidate.bounds, hair, hovered ? 2 : 1, [hair(6), hair(4)]);
-    }
+  const candidates = scene.overlays.unresolved ? doc.unresolved : doc.unresolved.filter((item) => item.id === scene.hoveredUnresolved);
+  for (const candidate of candidates) {
+    const hovered = candidate.id === scene.hoveredUnresolved;
+    twoTone(context, candidate.bounds, hair, hovered ? 2 : 1, [hair(6), hair(4)]);
   }
 
   if (scene.overlays.outlines) {
@@ -286,10 +285,8 @@ export function drawOverlay(context: CanvasRenderingContext2D, scene: OverlaySce
     if (!scene.overlays.outlines && !isSelected) return;
     label(context, String(order + 1), region.bubble_bounds, view, isSelected);
   });
-  if (scene.overlays.unresolved) {
-    for (const candidate of doc.unresolved) {
-      label(context, `?${candidate.id}`, candidate.bounds, view, candidate.id === scene.hoveredUnresolved);
-    }
+  for (const candidate of candidates) {
+    label(context, `?${candidate.id}`, candidate.bounds, view, candidate.id === scene.hoveredUnresolved);
   }
   if (scene.overlays.words && selected) {
     for (const word of selected.words) {

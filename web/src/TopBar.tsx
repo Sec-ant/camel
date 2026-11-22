@@ -14,6 +14,7 @@ import {
   downloadChanges,
   flushFields,
   helpOpen,
+  inspectorOpen,
   localChanges,
   notice,
   openPage,
@@ -22,9 +23,13 @@ import {
   railOpen,
   redo,
   saveState,
-  savePreferences,
+  selectRegion,
+  showInspector,
+  showIssueLog,
   stepFilteredPage,
   stepPage,
+  stepUnresolved,
+  togglePageList,
   undo,
   view,
 } from "./state.ts";
@@ -40,17 +45,13 @@ function plural(count: number, noun: string): string {
   return language.value === "en" ? `${count} ${noun}${count === 1 ? "" : "s"}` : `${count} ${t(noun)}`;
 }
 
-// The short form (`U4`, as in the page list) replaces the label where the toolbar is narrow.
-function CountTag({ count, noun, code }: { count: number; noun: string; code: string }) {
+function CountTag({ count, noun, short, activate }: { count: number; noun: string; short: string; activate: () => void }) {
   const label = plural(count, noun);
   return (
-    <span class="tag-inverse" title={label}>
+    <button type="button" class="button count-tag" title={label} disabled={!doc.value || saveState.value === "saving"} onClick={activate}>
       <span class="tag-long">{label}</span>
-      <span class="tag-short" aria-hidden="true">
-        {code}
-        {count}
-      </span>
-    </span>
+      <span class="tag-short" aria-hidden="true">{count} {t(short)}</span>
+    </button>
   );
 }
 
@@ -97,31 +98,51 @@ export function TitleBar() {
           {open && <ScreenLink target="jobs" label="Jobs" />}
           <ScreenLink target="settings" label="Settings" />
         </nav>
-        {open && (
-          <button
-            type="button"
-            class="title-link"
-            onClick={() => {
-              if (jobRunning() && !confirm(t("A job is running. Leaving stops it; running it again resumes. Leave?"))) return;
-              void flushFields().then((saved) => {
-                if (saved) location.href = location.pathname;
-              });
-            }}
-          >
-            {t("Open another project")}</button>
-        )}
-        {open && view.value === "main" && (
-          <button
-            type="button"
-            class="title-link"
-            aria-expanded={helpOpen.value}
-            aria-controls="shortcut-sheet"
-            onClick={() => (helpOpen.value = !helpOpen.value)}
-          >
-            {t("Keyboard shortcuts (?)")}</button>
-        )}
+        {open && <ProjectMenu />}
       </span>
     </header>
+  );
+}
+
+function ProjectMenu() {
+  const locationType = activeSession()?.location;
+  return (
+    <details class="project-menu" onBlur={(event) => {
+      const menu = event.currentTarget;
+      if (event.relatedTarget instanceof Node && !menu.contains(event.relatedTarget)) menu.open = false;
+    }} onKeyDown={(event) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      const menu = event.currentTarget;
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
+    }}>
+      <summary>{t("Project")}</summary>
+      <div class="project-actions">
+        <button type="button" class="button" onClick={() => {
+          if (jobRunning() && !confirm(t("A job is running. Leaving stops it; running it again resumes. Leave?"))) return;
+          void flushFields().then((saved) => {
+            if (saved) location.href = location.pathname;
+          });
+        }}>{t("Open another project")}</button>
+        {locationType === "browser" && <button type="button" class="button" onClick={() => void downloadProject()}>
+          {t("Download project")}
+        </button>}
+        {locationType === "overlay" && <>
+          <button type="button" class="button" disabled={localChanges.value === 0} onClick={() => void downloadChanges()}>
+            {t("Download changes (")}{localChanges.value})
+          </button>
+          {localChanges.value > 0 && <button type="button" class="button" onClick={() => void discardChanges()}>{t("Discard")}</button>}
+        </>}
+        {view.value === "main" && <button type="button" class="button" aria-expanded={helpOpen.value}
+          aria-controls="shortcut-sheet" onClick={(event) => {
+            helpOpen.value = !helpOpen.value;
+            const menu = event.currentTarget.closest("details")!;
+            menu.open = false;
+            menu.querySelector("summary")?.focus();
+          }}>{t("Keyboard shortcuts (?)")}</button>}
+      </div>
+    </details>
   );
 }
 
@@ -149,11 +170,20 @@ export function Toolbar() {
             <span class="tag-inverse">{t("page kept original")}</span>
           ) : (
             <>
-              {summary.missing > 0 && <CountTag count={summary.missing} noun="missing translation" code="M" />}
+              {summary.missing > 0 && <CountTag count={summary.missing} noun="missing translation" short="Missing translation" activate={() => {
+                const region = doc.value?.regions.find((item) => !item.preserved && item.translation === null);
+                if (region) void selectRegion(region.id);
+              }} />}
               {summary.unresolved > 0 && (
-                <CountTag count={summary.unresolved} noun="unresolved candidate" code="U" />
+                <CountTag count={summary.unresolved} noun="unresolved candidate" short="To review" activate={() => void stepUnresolved()} />
               )}
-              {summary.issues > 0 && <CountTag count={summary.issues} noun="issue" code="I" />}
+              {summary.issues > 0 && <CountTag count={summary.issues} noun="issue" short="Issues" activate={() => {
+                void selectRegion(null).then((selected) => {
+                  if (!selected) return;
+                  showInspector();
+                  showIssueLog.value = true;
+                });
+              }} />}
             </>
           ))}
         <p class="notice mono" data-tone={message?.tone} aria-live="polite">
@@ -164,40 +194,19 @@ export function Toolbar() {
         <span class="save-state mono" data-state={state} aria-live="polite">
           {t(SAVE_LABELS[state])}
         </span>
-        {activeSession()?.location === "overlay" && (
-          <button
-            type="button"
-            class="button"
-            title={t("Download the locally edited files as a zip to unpack over the project folder")}
-            disabled={localChanges.value === 0}
-            onClick={() => void downloadChanges()}
-          >
-            {t("Download changes (")}{localChanges.value})
-          </button>
-        )}
-        {activeSession()?.location === "overlay" && localChanges.value > 0 && (
-          <button type="button" class="link" onClick={() => void discardChanges()}>
-            {t("Discard")}</button>
-        )}
-        {activeSession()?.location === "browser" && (
-          <button
-            type="button"
-            class="button"
-            title={t("Download the project kept in this browser as a zip")}
-            onClick={() => void downloadProject()}
-          >
-            {t("Download project")}</button>
-        )}
         <button
           type="button"
           class="button"
           aria-pressed={railOpen.value}
-          onClick={() => {
-            railOpen.value = !railOpen.value;
-            savePreferences();
-          }}
+          onClick={togglePageList}
         >
           {t("Pages")}</button>
+        <button type="button" class="button panel-toggle" aria-expanded={inspectorOpen.value}
+          aria-controls="workbench-inspector" onClick={() => {
+            if (inspectorOpen.value) inspectorOpen.value = false;
+            else showInspector();
+          }}>{t("Inspector")}</button>
+        <div class="buttons joined" role="group" aria-label={t("Page navigation")}>
         <button type="button" class="button" title={t("Previous page (←)")} disabled={index <= 0} onClick={() => stepPage(-1)}>
           {t("Prev")}</button>
         <button
@@ -208,9 +217,10 @@ export function Toolbar() {
           onClick={() => stepPage(1)}
         >
           {t("Next")}</button>
-        <button type="button" class="button" title={t("Previous page to do (⇧←)")} onClick={() => stepFilteredPage(-1)}>
+        </div>
+        <button type="button" class="button secondary-action" title={t("Previous page to do (⇧←)")} onClick={() => stepFilteredPage(-1)}>
           {t("Prev to-do")}</button>
-        <button type="button" class="button" title={t("Next page to do (⇧→)")} onClick={() => stepFilteredPage(1)}>
+        <button type="button" class="button secondary-action" title={t("Next page to do (⇧→)")} onClick={() => stepFilteredPage(1)}>
           {t("Next to-do")}</button>
         <button type="button" class="button" title={t("Undo (⌘Z)")} disabled={!history?.undo} onClick={() => void undo()}>
           {t("Undo")}</button>

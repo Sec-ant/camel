@@ -5,6 +5,21 @@ import { t } from "./i18n.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Job, type JobStatus, cancelJob, currentJob, jobVersion } from "./pipeline/jobs.ts";
 import { formatDuration } from "./pipeline/progress.ts";
+import type { LayoutIssue } from "./reports.ts";
+import { layoutReview, project } from "./state.ts";
+
+const LAYOUT_LABELS: Readonly<Record<string, string>> = {
+  no_fit: "Text does not fit",
+  missing_glyph: "Font is missing a character",
+  untranslated: "Missing translation",
+  unchanged: "Translation matches the original",
+  missing_glyph_mask: "Missing mask",
+  overlap: "Overlapping regions",
+  content_filter: "Content filter",
+  source_issue: "Source issue",
+  page_error: "Page could not be checked",
+  typeset_error: "Typesetting error",
+};
 
 const STATUS_LABELS: Record<JobStatus, string> = {
   running: "RUNNING",
@@ -34,6 +49,33 @@ const LEGEND = [
   ["failed", "failed"],
 ] as const;
 
+function LayoutResults({ issues, onPage }: { issues: readonly LayoutIssue[]; onPage: (index: number, region: number | null) => void }) {
+  const pages = new Map(project.value?.pages.map((page) => [page.file, page.index]));
+  return <section class="layout-results" aria-labelledby="layout-results-title">
+    <div class="section-head">
+      <h3 id="layout-results-title">{t("Layout results")}</h3>
+      <span class="mono dim">{issues.length}</span>
+    </div>
+    {issues.length === 0 ? <p class="helper pad">{t("No layout issues found.")}</p> : (
+      <ol class="layout-issues">
+        {issues.map((issue, number) => {
+          const index = pages.get(issue.page);
+          return <li key={number}>
+            <span>{t(LAYOUT_LABELS[issue.kind] ?? issue.kind)}</span>
+            {index !== undefined && <button type="button" class="button" onClick={() => onPage(index, issue.region_id)}>
+              {t("Page")}{` ${index + 1}`}{issue.region_id !== null && ` · ${t("Locate region")}`}
+            </button>}
+            {issue.detail && <details class="helper">
+              <summary>{t("Technical details")}</summary>
+              <p>{issue.detail}</p>
+            </details>}
+          </li>;
+        })}
+      </ol>
+    )}
+  </section>;
+}
+
 /** Re-renders every second while a job runs, so elapsed time and ETA keep moving. */
 function useTicker(active: boolean): number {
   const [now, setNow] = useState(Date.now());
@@ -45,13 +87,15 @@ function useTicker(active: boolean): number {
   return active ? now : Date.now();
 }
 
-export function JobView(props: { onPage?: (index: number) => void }) {
+export function JobView(props: { onPage?: (index: number, region?: number | null) => void }) {
   void jobVersion.value;
   const job = currentJob.value;
   const running = job?.status === "running" || job?.status === "cancelling" || job?.status === "finalizing";
   const now = useTicker(running);
   if (!job) return null;
   const { progress } = job;
+  const report = layoutReview.value;
+  const layout = job.finished !== null && report?.path === job.layoutReport ? report : null;
   const units = progress.units;
   const eta = running ? progress.eta(now) : null;
   const elapsed = Math.max(0, (job.finished ?? now) - job.started);
@@ -97,7 +141,7 @@ export function JobView(props: { onPage?: (index: number) => void }) {
           {[`${progress.done} ${t("done")}`, progress.skipped > 0 ? `${progress.skipped} ${t("already complete")}` : null, progress.failed > 0 ? `${progress.failed} ${t("failed")}` : null, (job.status === "failed" || job.status === "cancelled") && progress.total - progress.done - progress.skipped - progress.failed > 0 ? `${progress.total - progress.done - progress.skipped - progress.failed} ${t("not reached")}` : null].filter(Boolean).join(" · ")}
           {progress.scenes.total > 0 && ` · ${t("scenes")} ${progress.scenes.done} / ${progress.scenes.total}`}
         </p>
-        {job.result && <p class="job-result">{job.result.message}</p>}
+        {job.result && !layout && <p class="job-result">{job.result.message}</p>}
         {job.error && (
           <p class="alert job-alert" role="alert">
             {job.error}
@@ -105,6 +149,7 @@ export function JobView(props: { onPage?: (index: number) => void }) {
         )}
       </div>
       <PageMap job={job} />
+      {layout && props.onPage && <LayoutResults issues={layout.issues} onPage={props.onPage} />}
       {progress.problems.length > 0 && (
         <div class="job-errors">
           <h3 class="subhead mono">

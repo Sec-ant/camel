@@ -47,6 +47,22 @@ export interface AuditFailure {
   readonly error: string;
 }
 
+export interface LayoutIssue {
+  readonly page: string;
+  readonly kind: string;
+  readonly region_id: number | null;
+  readonly detail: string | null;
+}
+
+export function layoutIssues(json: string): LayoutIssue[] {
+  const report = JSON.parse(json) as {
+    schema_version: number;
+    pages: readonly { page: string; issues: readonly Omit<LayoutIssue, "page">[] }[];
+  };
+  if (report.schema_version !== 1) throw new Error("Unsupported layout report version");
+  return report.pages.flatMap(({ page, issues }) => issues.map((issue) => ({ ...issue, page })));
+}
+
 export function auditFailures(json: string): readonly AuditFailure[] {
   return (JSON.parse(json) as { audit_failures?: readonly AuditFailure[] }).audit_failures ?? [];
 }

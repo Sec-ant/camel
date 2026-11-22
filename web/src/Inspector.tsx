@@ -16,14 +16,19 @@ import {
   effectiveMask,
   focusRequest,
   hoveredUnresolved,
+  pageIndex,
   preview,
   registerDirtyField,
   reviewItems,
+  saveState,
   selectRegion,
   selectedRegion,
+  selectedUnresolved,
   selection,
   setDraft,
+  showIssueLog,
   stepRegion,
+  stepUnresolved,
   submit,
   tool,
 } from "./state.ts";
@@ -62,7 +67,7 @@ export function Inspector() {
   const page = doc.value;
   if (!page) {
     return (
-      <aside class="inspector" aria-label={t("Inspector")}>
+      <aside id="workbench-inspector" class="inspector" aria-label={t("Inspector")}>
         <p class="helper pad">{t("Loading…")}</p>
       </aside>
     );
@@ -70,17 +75,17 @@ export function Inspector() {
   const region = selectedRegion.value;
   const pending = draft.value;
   return (
-    <aside class="inspector" aria-label={t("Inspector")}>
-      <RegionList page={page} />
+    <aside id="workbench-inspector" class="inspector" aria-label={t("Inspector")}>
+      {selectedUnresolved.value === null && <RegionList page={page} />}
       <div class="inspector-scroll">
         {pending ? (
           <DraftPanel key="draft" />
         ) : region ? (
           <RegionDetail key={region.id} region={region} order={page.regions.indexOf(region) + 1} />
-        ) : (
+        ) : selectedUnresolved.value === null ? (
           <p class="helper pad">
             {t("Click a region on the canvas, or press")}{" "}<kbd>J</kbd> / <kbd>K</kbd> {t("to step through regions. Press")}{" "}<kbd>R</kbd> {t("and drag to add one.")}</p>
-        )}
+        ) : null}
         <PageSection page={page} />
       </div>
     </aside>
@@ -694,18 +699,40 @@ function RegionReview({ region }: { region: Region }) {
 
 function PageSection({ page }: { page: PageDocument }) {
   const hovered = hoveredUnresolved.value;
+  const selected = selectedUnresolved.value;
   const items = pageItems(page);
   const listRef = useRef<HTMLOListElement>(null);
+  const issueLog = useRef<HTMLDetailsElement>(null);
+  const reviewing = showIssueLog.value;
   useEffect(() => {
-    listRef.current?.querySelector('[data-hovered=""]')?.scrollIntoView({ block: "nearest" });
-  }, [hovered]);
+    if (selected === null) return;
+    const row = listRef.current?.querySelector<HTMLElement>('[data-selected]');
+    row?.scrollIntoView({ block: "nearest" });
+    row?.focus({ preventScroll: true });
+  }, [selected, page.index]);
+  useEffect(() => {
+    if (!reviewing || !issueLog.current) return;
+    issueLog.current.open = true;
+    issueLog.current.scrollIntoView({ block: "nearest" });
+    issueLog.current.querySelector("summary")?.focus({ preventScroll: true });
+  }, [reviewing]);
+  const handleCandidate = async (id: number, index: number, promote: boolean) => {
+    const result = await submit([promote ? { op: "promote_unresolved", unresolved: id } : { op: "dismiss_unresolved", unresolved: id }]);
+    if (!result || pageIndex.value !== page.index || doc.value?.file !== page.file) return;
+    if (promote) {
+      const created = result.created[0];
+      if (created !== undefined) await selectRegion(created);
+    } else if (selected === id && selectedUnresolved.value === null && selection.value === null) {
+      await stepUnresolved(index);
+    }
+  };
 
   return (
     <section class="page-section" aria-labelledby="page-section-title">
       <div class="section-head">
-        <h2 id="page-section-title">{t("Page")}</h2>
+        <h2 id="page-section-title">{t(selected === null ? "Page" : "Review candidate text")}</h2>
       </div>
-      <div class="panel">
+      <div class="panel" hidden={selected !== null}>
         <label class="check">
           <input
             type="checkbox"
@@ -720,7 +747,7 @@ function PageSection({ page }: { page: PageDocument }) {
         <p class="helper">{t("For covers, credits and sound-effect pages.")}</p>
       </div>
 
-      {items.length > 0 && (
+      {items.length > 0 && selected === null && (
         <fieldset class="group">
           <legend>
             {t("Review items")}{" "}<span class="mono dim">{items.length}</span>
@@ -746,15 +773,22 @@ function PageSection({ page }: { page: PageDocument }) {
       )}
 
       {page.unresolved.length > 0 && (
-        <fieldset class="group">
+        <fieldset class="group" disabled={saveState.value === "saving"}>
           <legend>
             {t("Unresolved candidates")}{" "}<span class="mono dim">{page.unresolved.length}</span>
           </legend>
-          <ol ref={listRef} class="candidates">
-            {page.unresolved.map((candidate) => (
+          {selected !== null && <div class="buttons candidate-navigation">
+            <button type="button" class="button" onClick={() => void selectRegion(null)}>{t("Back to regions")}</button>
+            <button type="button" class="button inverse" onClick={() => void stepUnresolved()}>{t("Next candidate")}</button>
+          </div>}
+          <ol ref={listRef} class="candidates unresolved-list">
+            {page.unresolved.map((candidate, index) => (
               <li
                 key={candidate.id}
                 data-hovered={candidate.id === hovered ? "" : undefined}
+                data-selected={candidate.id === selected ? "" : undefined}
+                aria-current={candidate.id === selected ? "true" : undefined}
+                tabIndex={candidate.id === selected ? -1 : undefined}
                 onMouseEnter={() => (hoveredUnresolved.value = candidate.id)}
                 onMouseLeave={() => (hoveredUnresolved.value = null)}
               >
@@ -766,12 +800,7 @@ function PageSection({ page }: { page: PageDocument }) {
                   class="button small"
                   onFocus={() => (hoveredUnresolved.value = candidate.id)}
                   onBlur={() => (hoveredUnresolved.value = null)}
-                  onClick={() =>
-                    void submit([{ op: "promote_unresolved", unresolved: candidate.id }]).then((result) => {
-                      const created = result?.created[0];
-                      if (created !== undefined) selectRegion(created);
-                    })
-                  }
+                  onClick={() => void handleCandidate(candidate.id, index, true)}
                 >
                   {t("Promote")}</button>
                 <button
@@ -780,25 +809,28 @@ function PageSection({ page }: { page: PageDocument }) {
                   title={t("Not lettering: remove it from the to-do list")}
                   onFocus={() => (hoveredUnresolved.value = candidate.id)}
                   onBlur={() => (hoveredUnresolved.value = null)}
-                  onClick={() => {
-                    hoveredUnresolved.value = null;
-                    void submit([{ op: "dismiss_unresolved", unresolved: candidate.id }]);
-                  }}
+                  onClick={() => void handleCandidate(candidate.id, index, false)}
                 >
                   {t("Dismiss")}</button>
-                <span class="helper">{candidate.reason}</span>
+                {candidate.id === selected && <p class="helper">{t("Check whether this text should become an editable region.")}</p>}
+                {candidate.reason && <details class="helper">
+                  <summary>{t("Technical details")}</summary>
+                  <p>{candidate.reason}</p>
+                </details>}
               </li>
             ))}
           </ol>
         </fieldset>
       )}
 
-      {page.issues.length > 0 && (
+      {page.issues.length > 0 && selected === null && (
         <fieldset class="group">
           <legend>
             {t("Issues")}{" "}<span class="mono dim">{page.issues.length}</span>
           </legend>
-          <details>
+          <details ref={issueLog} onToggle={(event) => {
+            if (!event.currentTarget.open) showIssueLog.value = false;
+          }}>
             <summary>{t("Show raw issue log")}</summary>
             <ul class="issues mono">
               {page.issues.map((issue, at) => (
@@ -809,7 +841,7 @@ function PageSection({ page }: { page: PageDocument }) {
         </fieldset>
       )}
 
-      {page.scene_summary && (
+      {page.scene_summary && selected === null && (
         <fieldset class="group">
           <legend>{t("Scene summary")}</legend>
           <p class="helper scene">{page.scene_summary}</p>

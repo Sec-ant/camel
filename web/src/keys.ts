@@ -55,6 +55,7 @@ function isControlKey(event: KeyboardEvent): boolean {
     target instanceof HTMLButtonElement ||
     target instanceof HTMLAnchorElement ||
     target instanceof HTMLInputElement ||
+    target.tagName === "SUMMARY" ||
     target.getAttribute("role") === "radio";
   return pressable && (event.code === "Space" || event.key === "Enter");
 }
