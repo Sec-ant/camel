@@ -16,7 +16,7 @@ The sample shows *Invincible* translated into Simplified Chinese. Artwork belong
 ## Get started
 
 1. Open the [workbench](https://sec-ant.github.io/camel/) in a desktop browser. A two-page example project opens on your first visit.
-2. Choose **Open another project**, then select a comic archive, image, or image folder. The comic opens immediately and is saved in browser storage.
+2. In the **Project** menu, choose **Open another project**. Select **Import a comic**, then choose a comic archive, image, or image folder. The comic opens immediately and is saved in browser storage.
 3. Choose **Analyze and edit** to detect text and enter the workbench. Camel downloads the default models and font when needed; you can choose your own in advanced setup.
 4. In **Settings**, enter your API URL, model, API key, and target language. The API must allow cross-origin browser requests. Use **Jobs** to translate and export.
 
@@ -50,7 +50,7 @@ Image processing runs locally. Translation and model-assisted review send dialog
 
 ## Develop
 
-Requirements: Rust, Node.js, [just](https://github.com/casey/just), `wasm-bindgen-cli` matching `Cargo.toml`, and Binaryen's `wasm-opt`.
+You'll need Rust, Node.js 24 or newer, [just](https://github.com/casey/just), `wasm-bindgen-cli` matching `Cargo.toml`, and Binaryen's `wasm-opt`.
 
 ```sh
 rustup target add wasm32-unknown-unknown
