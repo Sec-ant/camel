@@ -13,7 +13,7 @@ use serde::Serialize;
 use tempfile::NamedTempFile;
 
 /// Resolves a relative project path with only ordinary path components.
-pub(crate) fn project_path(root: &Path, path: &str) -> io::Result<PathBuf> {
+pub(super) fn project_path(root: &Path, path: &str) -> io::Result<PathBuf> {
     let inside = path.split('/').all(|part| {
         let mut components = Path::new(part).components();
         matches!(

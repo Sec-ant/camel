@@ -63,7 +63,7 @@ fn read_index(project: &Path) -> Result<Vec<String>> {
     Ok(index)
 }
 
-pub(crate) fn default_font() -> Option<PathBuf> {
+fn default_font() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();
