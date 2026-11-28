@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    super::protocol::{MAX_SPEAKER_CHARS, MAX_TEXT_CHARS},
+    *,
+};
 
 #[test]
 fn visual_translation_delegates_one_image_call_and_preserves_ocr() {

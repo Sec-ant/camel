@@ -4,6 +4,7 @@ mod visual;
 use super::{
     dialogue_style::omit_terminal_full_stop,
     prompt::{INSTRUCTIONS, VISUAL_INSTRUCTIONS, VISUAL_NON_TEXT_INSTRUCTIONS, instructions},
+    protocol::{MAX_RETURNED_TERMS, MAX_TERM_CHARS},
     *,
 };
 use futures::executor::block_on;

@@ -5,8 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Context, MAX_RETURNED_TERMS, MAX_SPEAKER_CHARS, MAX_SUMMARY_CHARS, MAX_TERM_CHARS,
-    MAX_TEXT_CHARS, TranslationError, term_index, term_key, validate_text,
+    context::{Context, term_index, term_key},
+    protocol::{
+        MAX_RETURNED_TERMS, MAX_SPEAKER_CHARS, MAX_SUMMARY_CHARS, MAX_TERM_CHARS, MAX_TEXT_CHARS,
+        TranslationError, validate_text,
+    },
 };
 
 #[derive(Debug, Deserialize)]
