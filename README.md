@@ -64,8 +64,8 @@ The static build is written to `web/dist/`. Pull requests run Rust and workbench
 
 ## Architecture
 
-`camel` owns the page model and pixel algorithms. `camel-vision` combines model inference with line segmentation and page recognition. Project workflows in `camel-project/src/workflows/` use the shared scene, rendering and storage engines. The CLI commands and browser workers provide file, network and progress adapters for those workflows.
+The CLI and browser workers share project workflows in `crates/camel-project/src/workflows/`. The diagram traces how those workflows use the OCR, translation, editing and rendering modules, and where they read or write data. Click the diagram to inspect the module names at full size.
 
-![Camel workspace dependencies from CLI and WebAssembly down to the project, vision and pixel layers](assets/architecture.svg)
+[![Camel workflow internals, data boundaries and crate dependencies](assets/architecture.svg)](assets/architecture.svg)
 
 The starter project contains two pages from [*Anda's Game*](https://archive.org/details/CoryDoctorowsFuturisticTalesOfTheHereAndNow), by Cory Doctorow, Dara Naraghi, Esteve Polls and collaborators, with Chinese translations. The sample is licensed for noncommercial use under [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/); its license is separate from the software. The default preview font is [LXGW WenKai](https://github.com/lxgw/LxgwWenKai), licensed under the SIL Open Font License.
