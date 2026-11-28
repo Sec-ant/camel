@@ -14,7 +14,10 @@ use camel::{
 use image::RgbImage;
 use serde::Deserialize;
 
-use crate::{Issue, Record};
+use crate::{
+    Issue, Record,
+    status::{PageStatus, TranslationState},
+};
 
 /// Smallest manual font size in original-image pixels.
 pub const MIN_FONT_SIZE: u32 = 10;
@@ -152,6 +155,7 @@ pub fn apply(
     edits: Vec<Edit>,
     image: &mut dyn FnMut() -> Result<RgbImage, String>,
 ) -> Result<Applied, EditError> {
+    let before = PageStatus::of(record).translation;
     let mut applied = Applied::default();
     let mut decoded: Option<RgbImage> = None;
     let mut load = |decoded: &mut Option<RgbImage>| -> Result<RgbImage, EditError> {
@@ -224,31 +228,33 @@ pub fn apply(
             }
         }
     }
-    finish(record, applied.plan_changed);
+    finish(record, before, applied.plan_changed);
     Ok(applied)
 }
 
-/// Completes an edit: a changed source or preservation invalidates the scene
-/// summary, and translation issues are cleared once the page is complete.
-pub fn finish(record: &mut Record, plan_changed: bool) {
+/// Completes an edit whose initial translation state was `before`.
+///
+/// Changed source or preservation invalidates the scene summary. Finishing
+/// previously missing translations resolves a direct content-filter refusal.
+/// A refusal already recorded on a complete page remains audit history.
+pub fn finish(record: &mut Record, before: TranslationState, plan_changed: bool) {
     if plan_changed {
         if let Some(context) = &mut record.context {
             context.scene_summary = None;
         }
         record.summary_invalidated = true;
     }
-    if record.preserve_original
-        || record.page.regions.iter().all(|region| {
-            record.preserved_regions.contains(&region.block.id)
-                || region
-                    .translation
-                    .as_deref()
-                    .is_some_and(|text| !text.trim().is_empty())
-        })
-    {
-        record
-            .issues
-            .retain(|issue| !issue.is_translation_failure());
+    let after = PageStatus::of(record);
+    if after.missing == 0 {
+        let resolved_refusal = matches!(
+            before,
+            TranslationState::Pending | TranslationState::Partial
+        ) && after.translation == TranslationState::Complete;
+        record.issues.retain(|issue| match issue {
+            Issue::TranslationFailed { .. } => false,
+            Issue::ContentFilter { .. } => !resolved_refusal,
+            _ => true,
+        });
     }
 }
 
