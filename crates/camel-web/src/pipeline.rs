@@ -204,11 +204,18 @@ impl BrowserHost {
     }
 }
 
+fn bytes_from_js(value: JsValue) -> Vec<u8> {
+    value
+        .dyn_into::<Uint8Array>()
+        .unwrap_or_else(|other| Uint8Array::new(&other))
+        .to_vec()
+}
+
 impl Host for BrowserHost {
     async fn read(&self, path: &str) -> Result<Option<Vec<u8>>, HostError> {
         let Some(js) = &self.js else { return Ok(None) };
         let value = settle(path, js.read_file(path)).await?;
-        Ok((!value.is_null() && !value.is_undefined()).then(|| Uint8Array::new(&value).to_vec()))
+        Ok((!value.is_null() && !value.is_undefined()).then(|| bytes_from_js(value)))
     }
 
     async fn revision(&self, path: &str) -> Result<Option<String>, HostError> {
@@ -263,7 +270,8 @@ impl Host for BrowserHost {
         };
         let status = field("status")?
             .as_f64()
-            .ok_or_else(|| HostError::Io("the response has no status".into()))?;
+            .filter(|&code| code.is_finite() && (0.0..=f64::from(u16::MAX)).contains(&code))
+            .ok_or_else(|| HostError::Io("the response has no valid status".into()))?;
         let headers = Array::from(&field("headers")?)
             .iter()
             .filter_map(|pair| {
@@ -274,7 +282,7 @@ impl Host for BrowserHost {
         Ok(HttpResponse {
             status: status as u16,
             headers,
-            body: Uint8Array::new(&field("body")?).to_vec(),
+            body: bytes_from_js(field("body")?),
         })
     }
 

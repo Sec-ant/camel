@@ -5,7 +5,7 @@ use std::{
     io::{self, Write as _},
     path::{Component, Path, PathBuf},
     sync::{
-        Mutex,
+        Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -25,7 +25,7 @@ use crate::files;
 pub struct FsHost {
     root: PathBuf,
     console: Console,
-    agent: ureq::Agent,
+    agent: OnceLock<ureq::Agent>,
     append: Mutex<()>,
 }
 
@@ -34,13 +34,21 @@ impl FsHost {
         Self {
             root: root.to_owned(),
             console,
-            agent: ureq::Agent::config_builder()
-                .max_redirects(0)
-                .http_status_as_error(false)
-                .build()
-                .into(),
+            agent: OnceLock::new(),
             append: Mutex::new(()),
         }
+    }
+
+    fn http_agent(&self) -> ureq::Agent {
+        self.agent
+            .get_or_init(|| {
+                ureq::Agent::config_builder()
+                    .max_redirects(0)
+                    .http_status_as_error(false)
+                    .build()
+                    .into()
+            })
+            .clone()
     }
 
     pub fn console(&self) -> &Console {
@@ -263,7 +271,7 @@ impl Host for FsHost {
     }
 
     async fn http(&self, request: HttpRequest) -> Result<HttpResponse, HostError> {
-        let agent = self.agent.clone();
+        let agent = self.http_agent();
         off_thread(move || send(&agent, &request)).await
     }
 

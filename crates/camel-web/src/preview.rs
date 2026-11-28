@@ -29,7 +29,7 @@ pub(crate) struct PreviewDocument {
     retained: Vec<RetainedView>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 struct Patch {
     region: u32,
     bounds: Rect,
@@ -145,8 +145,11 @@ pub(crate) fn render(
         .zip(skipped)
         .filter_map(|(region, skip)| (!skip).then_some(region))
         .collect();
-    let clean_erasures =
-        geometry::prepare_erasures(source, selected.iter().map(|region| &region.bubble));
+    let same_erasure_set = selected.len() == erasures.len()
+        && selected
+            .iter()
+            .zip(&erasures)
+            .all(|(region, (id, _))| region.block.id == *id);
     let mut images = Vec::with_capacity(layers.len() + erasures.len());
     let mut erase = Vec::with_capacity(erasures.len());
     for (region, prepared) in erasures {
@@ -159,22 +162,30 @@ pub(crate) fn render(
             images.push(png(&layer.image)?);
         }
     }
-    let mut clean = Vec::new();
-    let clean_error = match clean_erasures {
-        Ok(erasures) => {
-            for (region, prepared) in selected.into_iter().zip(erasures) {
-                if let Some(layer) = prepared.layer() {
-                    clean.push(Patch {
-                        region: region.block.id,
-                        bounds: layer.bounds,
-                        image: images.len(),
-                    });
-                    images.push(png(&layer.image)?);
+    let (clean, clean_error) = if same_erasure_set {
+        (erase.clone(), None)
+    } else {
+        let mut clean = Vec::new();
+        let error = match geometry::prepare_erasures(
+            source,
+            selected.iter().map(|region| &region.bubble),
+        ) {
+            Ok(clean_erasures) => {
+                for (region, prepared) in selected.into_iter().zip(clean_erasures) {
+                    if let Some(layer) = prepared.layer() {
+                        clean.push(Patch {
+                            region: region.block.id,
+                            bounds: layer.bounds,
+                            image: images.len(),
+                        });
+                        images.push(png(&layer.image)?);
+                    }
                 }
+                None
             }
-            None
-        }
-        Err(error) => Some(error.to_string()),
+            Err(error) => Some(error.to_string()),
+        };
+        (clean, error)
     };
     let mut text = Vec::with_capacity(layers.len());
     let mut layouts = Vec::with_capacity(layers.len());
