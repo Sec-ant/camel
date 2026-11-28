@@ -136,55 +136,71 @@ mod glyph_mask {
 
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
-    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
+    use serde::{Deserialize, Deserializer, Serializer, de::Error as _, ser::Error as _};
 
     use super::Span;
 
-    pub fn serialize<S: Serializer>(spans: &[Span], serializer: S) -> Result<S::Ok, S::Error> {
+    const MAX_DECOMPRESSED_BYTES: usize = 16 * 1024 * 1024;
+    const MAX_SPANS: usize = 2_000_000;
+    const SIZE_LIMIT: &str = "glyph mask exceeds maximum decompressed size";
+    const SPAN_LIMIT: &str = "glyph mask exceeds maximum span count";
+
+    pub(super) fn serialize<S: Serializer>(
+        spans: &[Span],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        if spans.len() > MAX_SPANS {
+            return Err(S::Error::custom(SPAN_LIMIT));
+        }
         let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
         let mut previous = [0_i64; 3];
+        let mut remaining = MAX_DECOMPRESSED_BYTES;
         for span in spans {
+            // Each delta fits in 33 zigzag bits, or at most five varint bytes.
+            let mut encoded = [0_u8; 3 * 5];
+            let mut len = 0;
             for (i, value) in [span.y, span.start, span.end].into_iter().enumerate() {
                 let delta = i64::from(value) - previous[i];
                 previous[i] = i64::from(value);
-                let zigzag = ((delta << 1) ^ (delta >> 63)) as u64;
-                let mut value = zigzag;
+                let mut value = ((delta << 1) ^ (delta >> 63)) as u64;
                 while value >= 128 {
-                    encoder
-                        .write_all(&[(value as u8 & 127) | 128])
-                        .map_err(serde::ser::Error::custom)?;
+                    encoded[len] = (value as u8 & 127) | 128;
+                    len += 1;
                     value >>= 7;
                 }
-                encoder
-                    .write_all(&[value as u8])
-                    .map_err(serde::ser::Error::custom)?;
+                encoded[len] = value as u8;
+                len += 1;
             }
+            remaining = remaining
+                .checked_sub(len)
+                .ok_or_else(|| S::Error::custom(SIZE_LIMIT))?;
+            encoder
+                .write_all(&encoded[..len])
+                .map_err(S::Error::custom)?;
         }
-        let bytes = encoder.finish().map_err(serde::ser::Error::custom)?;
+        let bytes = encoder.finish().map_err(S::Error::custom)?;
         serializer.serialize_str(&STANDARD.encode(bytes))
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Span>, D::Error> {
-        const MAX_DECOMPRESSED_BYTES: u64 = 16 * 1024 * 1024;
-        const MAX_SPANS: usize = 2_000_000;
-
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<Span>, D::Error> {
         let text = String::deserialize(deserializer)?;
         let bytes = STANDARD.decode(text).map_err(D::Error::custom)?;
-        let decoder =
-            BufReader::new(ZlibDecoder::new(bytes.as_slice()).take(MAX_DECOMPRESSED_BYTES + 1));
+        let decoder = BufReader::new(
+            ZlibDecoder::new(bytes.as_slice()).take(MAX_DECOMPRESSED_BYTES as u64 + 1),
+        );
         let mut previous = [0_i64; 3];
         let mut coordinates = [0_u32; 3];
         let mut spans = Vec::new();
         let mut index = 0;
-        let mut bytes_read = 0_u64;
+        let mut bytes_read = 0;
         let mut input = decoder.bytes();
         while let Some(first) = input.next() {
             let first = first.map_err(D::Error::custom)?;
             bytes_read += 1;
             if bytes_read > MAX_DECOMPRESSED_BYTES {
-                return Err(D::Error::custom(
-                    "glyph mask exceeds maximum decompressed size",
-                ));
+                return Err(D::Error::custom(SIZE_LIMIT));
             }
             let mut value = u64::from(first & 127);
             let mut byte = first;
@@ -196,9 +212,7 @@ mod glyph_mask {
                     .map_err(D::Error::custom)?;
                 bytes_read += 1;
                 if bytes_read > MAX_DECOMPRESSED_BYTES {
-                    return Err(D::Error::custom(
-                        "glyph mask exceeds maximum decompressed size",
-                    ));
+                    return Err(D::Error::custom(SIZE_LIMIT));
                 }
                 if shift >= 63 {
                     return Err(D::Error::custom("invalid glyph mask integer"));
@@ -214,7 +228,7 @@ mod glyph_mask {
             index += 1;
             if index == 3 {
                 if spans.len() >= MAX_SPANS {
-                    return Err(D::Error::custom("glyph mask exceeds maximum span count"));
+                    return Err(D::Error::custom(SPAN_LIMIT));
                 }
                 spans.push(Span {
                     y: coordinates[0],
@@ -264,6 +278,8 @@ pub struct Bubble {
     pub interior: Vec<Span>,
     /// Detected source glyph pixels and their bounded raster fringe. Colored
     /// paper reconstruction may refine this mask against its local background.
+    /// The persisted mask is limited to 2,000,000 spans and 16 MiB of encoded
+    /// coordinates before compression.
     #[serde(default, skip_serializing_if = "Vec::is_empty", with = "glyph_mask")]
     pub glyphs: Vec<Span>,
     /// Pixels replaced when producing a clean balloon.

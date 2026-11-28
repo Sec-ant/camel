@@ -253,6 +253,7 @@ pub fn overlaps(a: &[Span], b: &[Span]) -> bool {
 /// Traces closed pixel-edge polygons, including holes and disjoint interiors.
 ///
 /// Outer paths run clockwise in image coordinates; hole paths run counterclockwise.
+/// Empty spans and rows without a representable exclusive bottom edge are skipped.
 ///
 /// # Panics
 ///
@@ -262,7 +263,7 @@ pub fn overlaps(a: &[Span], b: &[Span]) -> bool {
 pub fn contours(spans: &[Span]) -> Vec<Vec<[u32; 2]>> {
     let mut rows: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
     for span in spans {
-        if span.start < span.end {
+        if span.start < span.end && span.y < u32::MAX {
             rows.entry(span.y).or_default().push((span.start, span.end));
         }
     }
@@ -282,9 +283,7 @@ pub fn contours(spans: &[Span]) -> Vec<Vec<[u32; 2]>> {
     }
     let mut edges = Vec::new();
     for (&y, runs) in &rows {
-        let Some(next_y) = y.checked_add(1) else {
-            continue;
-        };
+        let next_y = y + 1;
         let above = y.checked_sub(1).and_then(|y| rows.get(&y));
         let below = rows.get(&next_y);
         exposed_edges(runs, above.map_or(&[], Vec::as_slice), |start, end| {
