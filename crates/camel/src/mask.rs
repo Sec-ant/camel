@@ -226,11 +226,11 @@ pub fn span_bounds(spans: &[Span]) -> Option<Rect> {
     let left = spans.iter().map(|span| span.start).min()?;
     let right = spans.iter().map(|span| span.end).max()?;
     let top = spans.iter().map(|span| span.y).min()?;
-    let bottom = spans.iter().map(|span| span.y).max()? + 1;
+    let bottom = spans.iter().map(|span| span.y).max()?.checked_add(1)?;
     Some(Rect {
         x: left,
         y: top,
-        width: right - left,
+        width: right.checked_sub(left)?,
         height: bottom - top,
     })
 }
@@ -798,5 +798,6 @@ mod tests {
             ),
             [span(1, 0, 3), span(1, 5, 8), span(2, 0, 4)]
         );
+        assert!(span_bounds(&[span(u32::MAX, 0, 2)]).is_none());
     }
 }

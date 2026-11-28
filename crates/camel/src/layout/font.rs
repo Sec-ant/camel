@@ -18,6 +18,9 @@ impl Font {
     pub(super) fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
         let inner = FontVec::try_from_vec(bytes.to_vec()).map_err(|error| error.to_string())?;
         let units_per_em = inner.units_per_em().ok_or("missing units per em")?;
+        if !units_per_em.is_finite() || units_per_em <= 0.0 {
+            return Err("invalid units per em".into());
+        }
         Ok(Self {
             inner,
             units_per_em,

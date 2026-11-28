@@ -225,11 +225,11 @@ pub(crate) fn local_layout(
     erase: &[Span],
 ) -> Result<Vec<Span>, String> {
     let domain = candidate.bounds;
+    let repair = mask(domain, source.dimensions(), erase)?;
     let (w, h) = (domain.width as usize, domain.height as usize);
     let crop = image::imageops::crop_imm(source, domain.x, domain.y, domain.width, domain.height)
         .to_image();
     let cutoff = threshold(&crop);
-    let repair = mask(domain, source.dimensions(), erase)?;
     let mut paper: Vec<_> = crop
         .pixels()
         .zip(&repair)
@@ -679,5 +679,16 @@ mod tests {
             }],
         )
         .unwrap_err();
+        let oob_candidate = Candidate {
+            bounds: Rect {
+                x: image.width(),
+                y: 0,
+                width: 10,
+                height: 10,
+            },
+            colored: true,
+            interior: Vec::new(),
+        };
+        local_layout(&image, &oob_candidate, &words, &[]).unwrap_err();
     }
 }

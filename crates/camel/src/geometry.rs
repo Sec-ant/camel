@@ -44,17 +44,20 @@ pub fn contours(spans: &[Span]) -> Vec<Vec<[u32; 2]>> {
     }
     let mut edges = Vec::new();
     for (&y, runs) in &rows {
+        let Some(next_y) = y.checked_add(1) else {
+            continue;
+        };
         let above = y.checked_sub(1).and_then(|y| rows.get(&y));
-        let below = y.checked_add(1).and_then(|y| rows.get(&y));
+        let below = rows.get(&next_y);
         exposed_edges(runs, above.map_or(&[], Vec::as_slice), |start, end| {
             edges.push(([start, y], [end, y]));
         });
         exposed_edges(runs, below.map_or(&[], Vec::as_slice), |start, end| {
-            edges.push(([end, y + 1], [start, y + 1]));
+            edges.push(([end, next_y], [start, next_y]));
         });
         for &(start, end) in runs {
-            edges.push(([start, y + 1], [start, y]));
-            edges.push(([end, y], [end, y + 1]));
+            edges.push(([start, next_y], [start, y]));
+            edges.push(([end, y], [end, next_y]));
         }
     }
     let mut outgoing: HashMap<[u32; 2], Vec<usize>> = HashMap::new();
@@ -1843,14 +1846,7 @@ fn spans(mask: &[bool], roi: Rect) -> Vec<Span> {
 }
 
 fn span_bounds(spans: &[Span]) -> Option<Rect> {
-    let x = spans.iter().map(|span| span.start).min()?;
-    let y = spans.iter().map(|span| span.y).min()?;
-    Some(Rect {
-        x,
-        y,
-        width: spans.iter().map(|span| span.end).max()? - x,
-        height: spans.iter().map(|span| span.y).max()? - y + 1,
-    })
+    crate::mask::span_bounds(spans)
 }
 
 #[cfg(test)]

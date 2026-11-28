@@ -1070,9 +1070,17 @@ fn fit_candidates_with_words(
     let mut dp_scratch = BreakScratch::default();
     for count in 1..=max_lines.min(chars.len()) {
         let mut best: Option<LayoutCandidate> = None;
-        let height = ink_height + (count as u32 - 1) * step;
+        let Some(height) = (count as u32 - 1)
+            .checked_mul(step)
+            .and_then(|extra| ink_height.checked_add(extra))
+        else {
+            break;
+        };
         let minimum_top = shape.bounds.y.checked_add(padding)?;
-        let Some(maximum_top) = shape.bounds.bottom().checked_sub(height + padding) else {
+        let Some(maximum_top) = height
+            .checked_add(padding)
+            .and_then(|total| shape.bounds.bottom().checked_sub(total))
+        else {
             continue;
         };
         if minimum_top > maximum_top {

@@ -674,7 +674,9 @@ pub async fn translate_missing_page(
         request.clear_history();
     }
     add_memory_instructions(&mut system, !request.translation_memory.is_empty());
-    system.push_str(PAGE_CONTEXT_INSTRUCTIONS);
+    if !request.page_context.is_empty() {
+        system.push_str(PAGE_CONTEXT_INSTRUCTIONS);
+    }
     if !crops.is_empty() {
         system.push_str("\n\nAdditional labeled images are close-ups of the original page for the specified region IDs. Use them to read small lettering; the first image and original_size still describe the whole page.");
     }
@@ -998,7 +1000,7 @@ fn memory_hints<'a>(context: &'a Context, regions: &[InputRegion<'_>]) -> Vec<Me
         let mut candidates = Vec::new();
         for target in variants.iter().rev() {
             if context.glossary.iter().any(|(term, confirmed)| {
-                mentions(&source, &term_key(term)) && !target.contains(confirmed.trim())
+                mentions(&source, &match_text(term)) && !target.contains(confirmed.trim())
             }) {
                 continue;
             }

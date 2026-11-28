@@ -790,7 +790,7 @@ impl Ink {
         };
         let width =
             (u64::from(cap.width) * u64::from(line.height) / u64::from(cap.height)).max(1) as u32;
-        let gap = line.x - cap.right();
+        let gap = line.x.saturating_sub(cap.right());
         let offset = width + gap;
         let mut output = RgbImage::new(offset + line.width, line.height);
         let glyph =

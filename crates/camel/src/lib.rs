@@ -183,16 +183,27 @@ mod glyph_mask {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Span>, D::Error> {
+        const MAX_DECOMPRESSED_BYTES: u64 = 16 * 1024 * 1024;
+        const MAX_SPANS: usize = 2_000_000;
+
         let text = String::deserialize(deserializer)?;
         let bytes = STANDARD.decode(text).map_err(D::Error::custom)?;
-        let decoder = BufReader::new(ZlibDecoder::new(bytes.as_slice()));
+        let decoder =
+            BufReader::new(ZlibDecoder::new(bytes.as_slice()).take(MAX_DECOMPRESSED_BYTES + 1));
         let mut previous = [0_i64; 3];
         let mut coordinates = [0_u32; 3];
         let mut spans = Vec::new();
         let mut index = 0;
+        let mut bytes_read = 0_u64;
         let mut input = decoder.bytes();
         while let Some(first) = input.next() {
             let first = first.map_err(D::Error::custom)?;
+            bytes_read += 1;
+            if bytes_read > MAX_DECOMPRESSED_BYTES {
+                return Err(D::Error::custom(
+                    "glyph mask exceeds maximum decompressed size",
+                ));
+            }
             let mut value = u64::from(first & 127);
             let mut byte = first;
             let mut shift = 7;
@@ -201,6 +212,12 @@ mod glyph_mask {
                     .next()
                     .ok_or_else(|| D::Error::custom("truncated glyph mask"))?
                     .map_err(D::Error::custom)?;
+                bytes_read += 1;
+                if bytes_read > MAX_DECOMPRESSED_BYTES {
+                    return Err(D::Error::custom(
+                        "glyph mask exceeds maximum decompressed size",
+                    ));
+                }
                 if shift >= 63 {
                     return Err(D::Error::custom("invalid glyph mask integer"));
                 }
@@ -214,6 +231,9 @@ mod glyph_mask {
             coordinates[index] = u32::try_from(previous[index]).map_err(D::Error::custom)?;
             index += 1;
             if index == 3 {
+                if spans.len() >= MAX_SPANS {
+                    return Err(D::Error::custom("glyph mask exceeds maximum span count"));
+                }
                 spans.push(Span {
                     y: coordinates[0],
                     start: coordinates[1],
@@ -349,6 +369,29 @@ mod tests {
         let data = serde_json::to_vec(&bubble).unwrap();
         let restored: Bubble = serde_json::from_slice(&data).unwrap();
         assert_eq!(restored.glyphs, glyphs);
+    }
+    #[test]
+    fn glyph_mask_rejects_oversized_decompression_bomb() {
+        use base64::Engine as _;
+        use flate2::{Compression, write::ZlibEncoder};
+        use std::io::Write as _;
+
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::best());
+        // > 2_000_000 spans (each 3 zero bytes = 1 span -> 6_000_003 bytes compresses to a few KB).
+        let chunk = vec![0u8; 64 * 1024];
+        for _ in 0..95 {
+            encoder.write_all(&chunk).unwrap();
+        }
+        let compressed = encoder.finish().unwrap();
+        let payload = base64::engine::general_purpose::STANDARD.encode(compressed);
+        let json = format!(
+            r#"{{"bounds":{{"x":0,"y":0,"width":10,"height":10}},"interior":[],"glyphs":"{payload}","erase":[],"background":[255,255,255]}}"#
+        );
+        let err = serde_json::from_str::<Bubble>(&json).unwrap_err();
+        assert!(
+            err.to_string().contains("maximum"),
+            "unexpected error: {err}"
+        );
     }
     #[test]
     fn old_bubble_metadata_defaults_to_constant_paper() {
