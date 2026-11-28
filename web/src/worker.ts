@@ -63,9 +63,11 @@ const handlers: Handlers<Requests, never> = {
     return [null];
   },
   setFont({ font, glossary }) {
-    workbench?.free();
-    workbench = new Workbench(new Uint8Array(font), glossary);
+    const previous = workbench;
+    workbench = null;
+    previous?.free();
     previews.clear();
+    workbench = new Workbench(new Uint8Array(font), glossary);
     return [null];
   },
   summarize({ records }) {

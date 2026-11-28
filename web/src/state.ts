@@ -531,7 +531,7 @@ export async function selectRegion(id: number | null): Promise<boolean> {
     selection.value = id;
     selectedUnresolved.value = null;
     showIssueLog.value = false;
-    draft.value = null;
+    setDraft(null);
     if (id !== null) showInspector();
   });
   writeHash();

@@ -14,10 +14,13 @@ let emitEvent: (event: PipelineEvent) => void = () => undefined;
 const handlers: Handlers<AnalyzerRequests, PipelineEvent> = {
   async init({ store, detector, recognizer }) {
     const models = await Promise.all([detector, recognizer].map(async (file) => new Uint8Array(await file.arrayBuffer())));
-    session?.analyzer.free();
+    const previous = session;
+    session = null;
+    previous?.analyzer.free();
+    const host = createHost(openStore(store), new Cancellation(), (event) => emitEvent(event));
     session = {
       analyzer: new Analyzer(models[0]!, models[1]!),
-      host: createHost(openStore(store), new Cancellation(), (event) => emitEvent(event)),
+      host,
     };
     return [null];
   },
