@@ -123,8 +123,8 @@ fn real_closed_white_text_does_not_automatically_lose_to_colored_repair() {
             resolve_repair_conflicts(&mut page, &evidence, &[]);
             for region in &page.regions {
                 assert!(region.bubble.background_issue.is_some());
-                assert!(region.bubble.erase.is_empty());
-                assert!(region.bubble.interior.is_empty());
+                assert_eq!(region.bubble.erase, [] as [crate::Span; 0]);
+                assert_eq!(region.bubble.interior, [] as [crate::Span; 0]);
                 let original = &regions[region.block.id as usize];
                 assert_eq!(region.block.text, original.block.text);
                 assert_eq!(region.bubble.glyphs, original.bubble.glyphs);
@@ -149,10 +149,10 @@ fn speculative_local_repair_does_not_displace_existing_text() {
         for region in &page.regions {
             if region.block.id == 0 {
                 assert!(region.bubble.background_issue.is_none());
-                assert!(!region.bubble.erase.is_empty());
+                assert_ne!(region.bubble.erase, [] as [crate::Span; 0]);
             } else {
                 assert!(region.bubble.background_issue.is_some());
-                assert!(region.bubble.erase.is_empty());
+                assert_eq!(region.bubble.erase, [] as [crate::Span; 0]);
             }
         }
     }
@@ -223,8 +223,8 @@ fn repair_conflicts_use_paper_evidence_without_changing_other_glyphs() {
                         assert_eq!(region.bubble.glyphs, original.bubble.glyphs);
                         if [1, 2].contains(&region.block.id) {
                             assert!(region.bubble.background_issue.is_some());
-                            assert!(region.bubble.interior.is_empty());
-                            assert!(region.bubble.erase.is_empty());
+                            assert_eq!(region.bubble.interior, [] as [crate::Span; 0]);
+                            assert_eq!(region.bubble.erase, [] as [crate::Span; 0]);
                         } else {
                             assert!(region.bubble.background_issue.is_none());
                             assert_eq!(
@@ -262,8 +262,8 @@ fn independently_supported_conflict_chain_is_explicit_in_every_order() {
             .regions
             .iter()
             .map(|r| {
-                assert!(r.bubble.erase.is_empty());
-                assert!(r.bubble.interior.is_empty());
+                assert_eq!(r.bubble.erase, [] as [crate::Span; 0]);
+                assert_eq!(r.bubble.interior, [] as [crate::Span; 0]);
                 assert!(r.bubble.background_repair.is_none());
                 (r.block.id, r.bubble.background_issue.clone().unwrap())
             })
@@ -441,7 +441,7 @@ fn short_caption_uses_paper_evidence_independently_of_ocr_score() {
         }
         prepare(&drawing, &mut page, std::slice::from_ref(&candidate));
         assert!(page.regions[0].bubble.background_issue.is_some());
-        assert!(page.regions[0].bubble.erase.is_empty());
+        assert_eq!(page.regions[0].bubble.erase, [] as [crate::Span; 0]);
     }
 }
 

@@ -131,7 +131,7 @@ fn erased_preview_does_not_require_a_translation() {
         .preview(kept["record"].as_str().unwrap(), &page)
         .unwrap();
     let document: Value = serde_json::from_str(&preview.json).unwrap();
-    assert!(document["clean"].as_array().unwrap().is_empty());
+    assert_eq!(document["clean"], json!([]));
 }
 
 #[test]

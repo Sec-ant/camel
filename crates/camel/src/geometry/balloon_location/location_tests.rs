@@ -210,7 +210,7 @@ fn closed_balloon_keeps_outline_and_removes_glyphs() {
     let original = image.clone();
     let page = analyze(&image, vec![block]);
     let bubble = &page.regions[0].bubble;
-    assert!(!bubble.interior.is_empty());
+    assert_ne!(bubble.interior, [] as [crate::Span; 0]);
     assert!(bubble.bounds.width > 37);
     erase(&mut image, bubble).unwrap();
     assert_eq!(image.get_pixel(58, 55).0, [255; 3]);
@@ -235,7 +235,7 @@ fn noisy_balloon_is_uniform_without_changing_pixels_outside_erase_mask() {
     let page = analyze(&image, vec![block]);
     let bubble = &page.regions[0].bubble;
     assert_eq!(bubble.background, [255; 3]);
-    assert!(!bubble.glyphs.is_empty());
+    assert_ne!(bubble.glyphs, [] as [crate::Span; 0]);
     assert!(
         bubble.erase.iter().map(|s| s.end - s.start).sum::<u32>()
             > bubble.glyphs.iter().map(|s| s.end - s.start).sum::<u32>()
@@ -345,7 +345,7 @@ fn isolated_ocr_speck_does_not_discard_the_supported_balloon() {
     block.text.push_str(" I");
     let page = analyze(&image, vec![block]);
     assert!(page.regions[0].bubble.background_issue.is_none());
-    assert!(!page.regions[0].bubble.interior.is_empty());
+    assert_ne!(page.regions[0].bubble.interior, [] as [crate::Span; 0]);
     let mut erased = image.clone();
     erase(&mut erased, &page.regions[0].bubble).unwrap();
     assert_eq!(erased.get_pixel(58, 55).0, [255; 3]);
@@ -427,9 +427,12 @@ fn out_of_image_and_empty_rectangles_produce_empty_regions() {
     block.bounds.x = u32::MAX;
     block.words[0].bounds = block.bounds;
     let page = analyze(&image, vec![block]);
-    assert!(page.regions[0].bubble.interior.is_empty());
-    assert!(page.regions[0].bubble.erase.is_empty());
-    assert!(analyze(&RgbImage::new(0, 0), Vec::new()).regions.is_empty());
+    assert_eq!(page.regions[0].bubble.interior, [] as [crate::Span; 0]);
+    assert_eq!(page.regions[0].bubble.erase, [] as [crate::Span; 0]);
+    assert_eq!(
+        analyze(&RgbImage::new(0, 0), Vec::new()).regions,
+        [] as [crate::Region; 0]
+    );
 }
 
 #[test]

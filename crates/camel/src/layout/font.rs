@@ -101,6 +101,6 @@ mod tests {
         }
         let (space, bitmap) = font.rasterize(' ', 32.0);
         assert!(space.advance_width > 0.0);
-        assert!(bitmap.is_empty());
+        assert_eq!(bitmap, [] as [u8; 0]);
     }
 }

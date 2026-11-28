@@ -416,7 +416,7 @@ fn mixed_size_sign_keeps_heading_and_body() {
     assert!(region.block.text.contains("DON'T BE A LOSER"));
     assert!(region.block.words.iter().any(|w| w.line == 0));
     assert!(region.block.words.iter().any(|w| w.line == 3));
-    assert!(!region.bubble.glyphs.is_empty());
+    assert_ne!(region.bubble.glyphs, [] as [camel::Span; 0]);
     let mut erased = image.clone();
     for plan in camel::geometry::prepare_erasures(&image, [&region.bubble]).unwrap() {
         plan.apply(&mut erased).unwrap();
@@ -1521,7 +1521,7 @@ fn native_first_pass_recognizes_neighboring_and_short_dialogue_without_external_
     }
     let record: serde_json::Value =
         serde_json::from_slice(&fs::read(project.join("00007.json")).unwrap()).unwrap();
-    assert!(record["page"]["regions"].as_array().unwrap().is_empty());
+    assert_eq!(record["page"]["regions"], serde_json::json!([]));
     let source = image::open(sources.join("00027.jpg")).unwrap().to_rgb8();
     let clean = image::open(erased.join("00007.png")).unwrap().to_rgb8();
     assert_eq!(source, clean, "halftone artwork must remain intact");

@@ -407,7 +407,7 @@ mod hinted_bubble_tests {
             "{:?}",
             bubble.bounds
         );
-        assert!(!bubble.glyphs.is_empty());
+        assert_ne!(bubble.glyphs, [] as [crate::Span; 0]);
     }
 }
 

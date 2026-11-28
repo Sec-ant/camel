@@ -124,7 +124,7 @@ fn added_region_joins_reading_order_and_checkpoint() {
     let ids: Vec<_> = record.page.regions.iter().map(|r| r.block.id).collect();
     assert_eq!(ids, [0, 7, 1]);
     let added = &record.page.regions[1];
-    assert!(!added.bubble.interior.is_empty());
+    assert_ne!(added.bubble.interior, [] as [camel::Span; 0]);
     assert_eq!(added.translation.as_deref(), Some("新"));
     assert!(
         record
@@ -164,7 +164,7 @@ fn added_region_never_claims_existing_region_pixels() {
             .find(|region| region.block.id == id)
             .unwrap()
     });
-    assert!(!added.bubble.interior.is_empty());
+    assert_ne!(added.bubble.interior, [] as [camel::Span; 0]);
     assert!(!mask::overlaps(
         &added.bubble.interior,
         &existing.bubble.interior

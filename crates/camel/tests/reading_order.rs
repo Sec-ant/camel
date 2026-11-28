@@ -59,7 +59,10 @@ fn wide_page_margins_are_not_panels() {
             height: 300
         }]
     );
-    assert!(detect(&RgbImage::from_pixel(600, 600, Rgb([255; 3]))).is_empty());
+    assert_eq!(
+        detect(&RgbImage::from_pixel(600, 600, Rgb([255; 3]))),
+        [] as [camel::Rect; 0]
+    );
 }
 
 #[test]

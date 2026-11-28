@@ -356,10 +356,6 @@ fn large_ink_keeps_relative_padding_even_when_pixel_minimum_is_zero() {
 }
 
 #[test]
-#[expect(
-    clippy::float_cmp,
-    reason = "an exact source height maps to an exact preferred height"
-)]
 fn source_scale_uses_geometry_independently_of_ocr_score_scale() {
     let mut block = TextBlock {
         id: 0,
@@ -392,7 +388,7 @@ fn source_scale_uses_geometry_independently_of_ocr_score_scale() {
         }
         assert_eq!(source_ink_height(&block), Some(22));
     }
-    assert_eq!(preferred_ink_height(20, 20), 26.0);
+    assert_eq!(preferred_ink_height(20, 20).to_bits(), 26.0_f32.to_bits());
     for height in [18, 19, 21, 22] {
         assert!((preferred_ink_height(20, height) - 26.0).abs() < 0.001);
     }
@@ -454,10 +450,6 @@ fn open_edges_use_a_bounded_source_hint_in_all_four_directions() {
 }
 
 #[test]
-#[expect(
-    clippy::float_cmp,
-    reason = "identical inputs must yield bit-identical centers"
-)]
 fn closed_round_and_boxed_regions_keep_geometric_center() {
     let mut bubble = rectangle_bubble(200, 140);
     let source = Rect {
@@ -468,8 +460,8 @@ fn closed_round_and_boxed_regions_keep_geometric_center() {
     };
     let shape = Shape::new(&bubble).unwrap();
     assert_eq!(
-        shape.placement(Some(source)).center,
-        shape.placement(None).center
+        shape.placement(Some(source)).center.map(f64::to_bits),
+        shape.placement(None).center.map(f64::to_bits)
     );
     for span in &mut bubble.interior {
         let inset = span.y.abs_diff(90) * 60 / 70;
@@ -478,8 +470,8 @@ fn closed_round_and_boxed_regions_keep_geometric_center() {
     }
     let shape = Shape::new(&bubble).unwrap();
     assert_eq!(
-        shape.placement(Some(source)).center,
-        shape.placement(None).center
+        shape.placement(Some(source)).center.map(f64::to_bits),
+        shape.placement(None).center.map(f64::to_bits)
     );
 }
 

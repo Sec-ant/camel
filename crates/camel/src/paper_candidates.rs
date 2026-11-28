@@ -559,8 +559,11 @@ mod tests {
                 image.put_pixel(x, y, Rgb([255; 3]));
             }
         }
-        assert!(candidates(&image).is_empty());
-        assert!(candidates(&RgbImage::new(0, 0)).is_empty());
+        assert_eq!(candidates(&image), [] as [crate::model::Candidate; 0]);
+        assert_eq!(
+            candidates(&RgbImage::new(0, 0)),
+            [] as [crate::model::Candidate; 0]
+        );
     }
 
     #[test]

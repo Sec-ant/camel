@@ -2064,7 +2064,7 @@ fn erase_exports_exact_clean_image_mask_and_metadata_without_translation() {
         .env("CAMEL_API_KEY_FILE", dir.path().join("missing-key"))
         .output()
         .unwrap();
-    assert!(success(command).stdout.is_empty());
+    assert_eq!(success(command).stdout, [] as [u8; 0]);
 
     let clean = image::open(output.join("00001.png")).unwrap().to_rgb8();
     let mask = image::open(masks.join("00001.png")).unwrap().to_luma8();
@@ -3705,7 +3705,7 @@ fn parallel_filter_does_not_mark_pages_or_candidates_omitted_from_request() {
     let input: Value =
         serde_json::from_str(requests[1].body["messages"][1]["content"].as_str().unwrap()).unwrap();
     assert!(input.get("proposed_terms").is_none());
-    assert!(input["upcoming"].as_array().unwrap().is_empty());
+    assert_eq!(input["upcoming"], serde_json::json!([]));
     for n in [1, 3] {
         assert!(
             !read_record(&dir.path().join(format!("{n:05}.json")))["issues"]
@@ -3740,7 +3740,10 @@ fn content_filter_without_continue_fails_and_marks_affected_pages() {
     assert!(!requests[1].body.to_string().contains("NEXT"));
     for name in ["00001.json", "00002.json"] {
         let page = read_record(&dir.path().join(name));
-        assert!(!page["issues"].as_array().unwrap().is_empty());
+        assert_ne!(
+            page["issues"].as_array().unwrap().as_slice(),
+            [] as [serde_json::Value; 0]
+        );
         assert!(page["page"]["regions"][0]["translation"].is_null());
     }
     assert_eq!(

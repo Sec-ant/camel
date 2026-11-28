@@ -133,7 +133,7 @@ fn short_caption_rejects_neighboring_unassigned_ink() {
         bubble.background_issue.is_some(),
         "neighboring ink must prevent reconstruction"
     );
-    assert!(bubble.erase.is_empty());
+    assert_eq!(bubble.erase, [] as [camel::Span; 0]);
 }
 
 #[test]
@@ -150,5 +150,5 @@ fn short_caption_rejects_glyphs_that_reach_the_frame() {
         bubble.background_issue.is_some(),
         "ink fringe near the frame must remain unresolved"
     );
-    assert!(bubble.erase.is_empty());
+    assert_eq!(bubble.erase, [] as [camel::Span; 0]);
 }
