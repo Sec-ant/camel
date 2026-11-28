@@ -5,7 +5,7 @@
 //! then erases the source text and draws the result. Layout geometry is in
 //! original-image pixels with a top-left origin.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 mod font;
 use self::font::{Font, Metrics};
@@ -631,7 +631,9 @@ fn characters(text: &str) -> Result<Vec<char>, LayoutError> {
 
 struct Shape {
     bounds: Rect,
-    rows: BTreeMap<u32, Vec<(u32, u32)>>,
+    spans: Vec<(u32, u32)>,
+    offsets: Vec<usize>,
+    covered: u64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -661,7 +663,7 @@ impl Shape {
         if bounds.width == 0 || bounds.height == 0 || bubble.interior.is_empty() {
             return Err(LayoutError::InvalidShape);
         }
-        let mut rows = BTreeMap::<u32, Vec<(u32, u32)>>::new();
+        let mut raw = Vec::with_capacity(bubble.interior.len());
         for &Span { y, start, end } in &bubble.interior {
             if start >= end
                 || start < bounds.x
@@ -671,21 +673,49 @@ impl Shape {
             {
                 return Err(LayoutError::InvalidShape);
             }
-            rows.entry(y).or_default().push((start, end));
+            raw.push((y, start, end));
         }
-        for spans in rows.values_mut() {
-            spans.sort_unstable();
-            let mut merged: Vec<(u32, u32)> = Vec::new();
-            for &(start, end) in spans.iter() {
-                if let Some(last) = merged.last_mut().filter(|last| start <= last.1) {
-                    last.1 = last.1.max(end);
+        raw.sort_unstable();
+        let height = bounds.height as usize;
+        let mut spans: Vec<(u32, u32)> = Vec::with_capacity(raw.len());
+        let mut offsets = vec![0usize; height + 1];
+        let mut covered = 0u64;
+        let mut idx = 0;
+        for (row, offset) in offsets.iter_mut().enumerate().take(height) {
+            let y = bounds.y + row as u32;
+            *offset = spans.len();
+            let row_start = spans.len();
+            while idx < raw.len() && raw[idx].0 == y {
+                let (_, start, end) = raw[idx];
+                if spans.len() > row_start && start <= spans[spans.len() - 1].1 {
+                    let last = spans.last_mut().expect("row has at least one span");
+                    if end > last.1 {
+                        covered += u64::from(end - last.1);
+                        last.1 = end;
+                    }
                 } else {
-                    merged.push((start, end));
+                    covered += u64::from(end - start);
+                    spans.push((start, end));
                 }
+                idx += 1;
             }
-            *spans = merged;
         }
-        Ok(Self { bounds, rows })
+        offsets[height] = spans.len();
+        Ok(Self {
+            bounds,
+            spans,
+            offsets,
+            covered,
+        })
+    }
+
+    #[inline]
+    fn row(&self, y: u32) -> &[(u32, u32)] {
+        if y < self.bounds.y || y >= self.bounds.bottom() {
+            return &[];
+        }
+        let row = (y - self.bounds.y) as usize;
+        &self.spans[self.offsets[row]..self.offsets[row + 1]]
     }
 
     fn bbox_placement(&self) -> Placement {
@@ -715,9 +745,9 @@ impl Shape {
             return placement;
         }
         distance.resize(area, 0);
-        for (&y, spans) in &self.rows {
-            let row = (y - self.bounds.y) as usize * width;
-            for &(left, right) in spans {
+        for row_idx in 0..height {
+            let row = row_idx * width;
+            for &(left, right) in &self.spans[self.offsets[row_idx]..self.offsets[row_idx + 1]] {
                 distance
                     [row + (left - self.bounds.x) as usize..row + (right - self.bounds.x) as usize]
                     .fill(u32::MAX / 2);
@@ -820,21 +850,31 @@ impl Shape {
             // is only a bounded hint: opposite flat sides cancel, so a boxed
             // caption or reliable closed body does not inherit OCR misalignment.
             let row_width = |y| {
-                self.rows.get(&y).map_or(0, |spans| {
-                    spans.iter().map(|&(left, right)| right - left).sum::<u32>()
-                })
+                self.row(y)
+                    .iter()
+                    .map(|&(left, right)| right - left)
+                    .sum::<u32>()
             };
+            let mut left_touch = 0usize;
+            let mut right_touch = 0usize;
+            for row_idx in 0..self.bounds.height as usize {
+                let spans = &self.spans[self.offsets[row_idx]..self.offsets[row_idx + 1]];
+                if spans
+                    .first()
+                    .is_some_and(|&(left, _)| left == self.bounds.x)
+                {
+                    left_touch += 1;
+                }
+                if spans
+                    .last()
+                    .is_some_and(|&(_, right)| right == self.bounds.right())
+                {
+                    right_touch += 1;
+                }
+            }
             let coverage = [
-                self.rows
-                    .values()
-                    .filter(|spans| spans.iter().any(|&(left, _)| left == self.bounds.x))
-                    .count() as f64
-                    / f64::from(self.bounds.height),
-                self.rows
-                    .values()
-                    .filter(|spans| spans.iter().any(|&(_, right)| right == self.bounds.right()))
-                    .count() as f64
-                    / f64::from(self.bounds.height),
+                left_touch as f64 / f64::from(self.bounds.height),
+                right_touch as f64 / f64::from(self.bounds.height),
                 f64::from(row_width(self.bounds.y)) / f64::from(self.bounds.width),
                 f64::from(row_width(self.bounds.bottom() - 1)) / f64::from(self.bounds.width),
             ];
@@ -876,13 +916,46 @@ impl Shape {
         placement
     }
 
+    #[cfg(test)]
     fn band(&self, top: u32, height: u32, padding: u32, center: f64) -> Option<(u32, u32)> {
+        let mut common = Vec::new();
+        let mut intersection = Vec::new();
+        self.band_into(top, height, padding, center, &mut common, &mut intersection)
+    }
+
+    fn band_into(
+        &self,
+        top: u32,
+        height: u32,
+        padding: u32,
+        center: f64,
+        common: &mut Vec<(u32, u32)>,
+        intersection: &mut Vec<(u32, u32)>,
+    ) -> Option<(u32, u32)> {
         let first = top.checked_sub(padding)?;
         let end = top.checked_add(height)?.checked_add(padding)?;
-        let mut common = vec![(self.bounds.x, self.bounds.right())];
-        for y in first..end {
-            let spans = self.rows.get(&y)?;
-            let mut intersection = Vec::new();
+        if first < self.bounds.y || end > self.bounds.bottom() {
+            return None;
+        }
+        common.clear();
+        common.push((self.bounds.x, self.bounds.right()));
+        let start_row = (first - self.bounds.y) as usize;
+        let end_row = (end - self.bounds.y) as usize;
+        for row_idx in start_row..end_row {
+            let spans = &self.spans[self.offsets[row_idx]..self.offsets[row_idx + 1]];
+            if spans.is_empty() {
+                return None;
+            }
+            if common.len() == 1 && spans.len() == 1 {
+                let left = common[0].0.max(spans[0].0);
+                let right = common[0].1.min(spans[0].1);
+                if left >= right {
+                    return None;
+                }
+                common[0] = (left, right);
+                continue;
+            }
+            intersection.clear();
             let mut a = 0;
             let mut b = 0;
             while a < common.len() && b < spans.len() {
@@ -900,10 +973,11 @@ impl Shape {
             if intersection.is_empty() {
                 return None;
             }
-            common = intersection;
+            std::mem::swap(common, intersection);
         }
         common
-            .into_iter()
+            .iter()
+            .copied()
             .filter_map(|(left, right)| {
                 let left = left.checked_add(padding)?;
                 let right = right.checked_sub(padding)?;
@@ -968,12 +1042,7 @@ fn fit_candidates_with_words(
     placement: Placement,
     breaks: &WordBreaks<'_>,
 ) -> Option<Vec<LayoutCandidate>> {
-    let covered: u64 = shape
-        .rows
-        .values()
-        .flatten()
-        .map(|&(start, end)| u64::from(end - start))
-        .sum();
+    let covered = shape.covered;
     let area = u64::from(shape.bounds.width) * u64::from(shape.bounds.height);
     // Long rectangular text regions are prose, even when they contain a
     // single paragraph or the rectangle is wider than a typical caption.
@@ -995,6 +1064,10 @@ fn fit_candidates_with_words(
     let step = ((size as f32 * options.line_spacing).ceil() as u32).max(ink_height);
     let max_lines = (shape.bounds.height.checked_sub(ink_height)? / step + 1) as usize;
     let mut candidates = Vec::new();
+    let mut band_common = Vec::new();
+    let mut band_scratch = Vec::new();
+    let mut bands = Vec::new();
+    let mut dp_scratch = BreakScratch::default();
     for count in 1..=max_lines.min(chars.len()) {
         let mut best: Option<LayoutCandidate> = None;
         let height = ink_height + (count as u32 - 1) * step;
@@ -1032,26 +1105,34 @@ fn fit_candidates_with_words(
         while candidate < positions.len() {
             let top = positions[candidate];
             candidate += 1;
-            let bands = (0..count)
-                .map(|i| {
-                    shape.band(
-                        top + i as u32 * step,
-                        ink_height,
-                        padding,
-                        placement.center[0],
-                    )
-                })
-                .collect::<Option<Vec<_>>>();
-            let Some(bands) = bands else {
+            bands.clear();
+            let mut all_bands_ok = true;
+            for i in 0..count {
+                if let Some(band) = shape.band_into(
+                    top + i as u32 * step,
+                    ink_height,
+                    padding,
+                    placement.center[0],
+                    &mut band_common,
+                    &mut band_scratch,
+                ) {
+                    bands.push(band);
+                } else {
+                    all_bands_ok = false;
+                    break;
+                }
+            }
+            if !all_bands_ok {
                 continue;
-            };
+            }
             let line_breaks = if let Some(cached) = previous_breaks
                 .as_ref()
                 .filter(|cached| cached.bands == bands)
             {
                 cached.result.clone()
             } else {
-                let result = break_lines_with_words(chars, metrics, &bands, breaks);
+                let result =
+                    break_lines_with_words_scratch(chars, metrics, &bands, breaks, &mut dp_scratch);
                 previous_breaks = Some(CachedBreaks {
                     bands: bands.clone(),
                     result: result.clone(),
@@ -1391,11 +1472,29 @@ fn is_han(character: char) -> bool {
     matches!(character, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3134f}')
 }
 
+#[derive(Default)]
+struct BreakScratch {
+    costs: Vec<Option<(usize, f64)>>,
+    previous: Vec<Option<(usize, usize, usize)>>,
+}
+
+#[cfg(test)]
 fn break_lines_with_words(
     chars: &[char],
     metrics: &[Metrics],
     bands: &[(u32, u32)],
     breaks: &WordBreaks<'_>,
+) -> Option<BreakResult> {
+    let mut scratch = BreakScratch::default();
+    break_lines_with_words_scratch(chars, metrics, bands, breaks, &mut scratch)
+}
+
+fn break_lines_with_words_scratch(
+    chars: &[char],
+    metrics: &[Metrics],
+    bands: &[(u32, u32)],
+    breaks: &WordBreaks<'_>,
+    scratch: &mut BreakScratch,
 ) -> Option<BreakResult> {
     // Compare line ink widths to a shared target, not each row's available
     // width. Otherwise short dialogue is rewarded for moving into a narrow cap
@@ -1411,13 +1510,21 @@ fn break_lines_with_words(
     // stretching every line right up to the safe edge.
     let comfortable_extra =
         (metrics.iter().map(|m| m.height).max().unwrap_or(1) as f64 * 0.6).max(1.0);
-    let mut costs = vec![vec![None::<(usize, f64)>; chars.len() + 1]; bands.len() + 1];
-    let mut previous = vec![vec![None; chars.len() + 1]; bands.len() + 1];
-    costs[0][0] = Some((0, 0.0));
+    let cols = chars.len() + 1;
+    let total = (bands.len() + 1) * cols;
+    scratch.costs.clear();
+    scratch.costs.resize(total, None);
+    scratch.previous.clear();
+    scratch.previous.resize(total, None);
+    let costs = &mut scratch.costs;
+    let previous = &mut scratch.previous;
+    costs[0] = Some((0, 0.0));
     for (line, &(left, right)) in bands.iter().enumerate() {
         let available = f64::from(right - left);
+        let row_off = line * cols;
+        let next_row_off = (line + 1) * cols;
         for consumed in 0..chars.len() {
-            let Some((previous_hint_splits, previous_cost)) = costs[line][consumed] else {
+            let Some((previous_hint_splits, previous_cost)) = costs[row_off + consumed] else {
                 continue;
             };
             let mut start = consumed;
@@ -1483,20 +1590,20 @@ fn break_lines_with_words(
                     + if breaks.words[end] { 0.35 } else { 0.0 }
                     + clause_cost;
                 let hint_count = previous_hint_splits + usize::from(breaks.hints[end]);
-                if costs[line + 1][next].is_none_or(|(old_hints, old_cost)| {
+                if costs[next_row_off + next].is_none_or(|(old_hints, old_cost)| {
                     hint_count < old_hints || (hint_count == old_hints && cost < old_cost)
                 }) {
-                    costs[line + 1][next] = Some((hint_count, cost));
-                    previous[line + 1][next] = Some((consumed, start, end));
+                    costs[next_row_off + next] = Some((hint_count, cost));
+                    previous[next_row_off + next] = Some((consumed, start, end));
                 }
             }
         }
     }
-    let (hint_count, score) = costs[bands.len()][chars.len()]?;
+    let (hint_count, score) = costs[bands.len() * cols + chars.len()]?;
     let mut next = chars.len();
     let mut ranges = Vec::with_capacity(bands.len());
     for line in (1..=bands.len()).rev() {
-        let (consumed, start, end) = previous[line][next]?;
+        let (consumed, start, end) = previous[line * cols + next]?;
         ranges.push((start, end));
         next = consumed;
     }
@@ -1730,7 +1837,8 @@ mod tests {
         for glyph in &layout.glyphs {
             for y in glyph.bounds.y - padding..glyph.bounds.bottom() + padding {
                 assert!(
-                    shape.rows[&y]
+                    shape
+                        .row(y)
                         .iter()
                         .any(|&(left, right)| glyph.bounds.x >= left + padding
                             && glyph.bounds.right() + padding <= right)
@@ -1770,7 +1878,8 @@ mod tests {
         for glyph in layout.glyphs {
             for y in glyph.bounds.y..glyph.bounds.bottom() {
                 assert!(
-                    shape.rows[&y]
+                    shape
+                        .row(y)
                         .iter()
                         .any(|&(l, r)| l + options.padding <= glyph.bounds.x
                             && glyph.bounds.right() + options.padding <= r)
