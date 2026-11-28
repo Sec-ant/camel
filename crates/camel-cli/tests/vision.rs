@@ -447,7 +447,7 @@ fn mixed_size_sign_keeps_heading_and_body() {
 
 #[test]
 #[ignore = "set CAMEL_TEST_MODELS, CAMEL_TEST_SOURCES, CAMEL_TEST_V2_SOURCES and CAMEL_TEST_FONT"]
-fn local_colored_paper_repair_keeps_a_usable_layout() {
+fn colored_paper_repairs_keep_usable_layouts() {
     use camel::{
         BackgroundRepair,
         layout::{LayoutOptions, Typesetter},
@@ -458,6 +458,7 @@ fn local_colored_paper_repair_keeps_a_usable_layout() {
     let font = fs::read(std::env::var_os("CAMEL_TEST_FONT").expect("font")).unwrap();
     let typesetter = Typesetter::new(&font).unwrap();
     let engine = camel_vision::Engine::load(&models, 1).unwrap();
+    let mut used_local_repair = false;
     for (path, source_text, sample) in [
         (v1.join("00493.jpg"), "MIDNIGHT CITY.", "午夜城"),
         (
@@ -478,10 +479,15 @@ fn local_colored_paper_repair_keeps_a_usable_layout() {
             .iter()
             .find(|r| r.block.text.contains(source_text))
             .unwrap_or_else(|| panic!("missing {source_text} in {}", path.display()));
-        assert!(matches!(
+        used_local_repair |= matches!(
             region.bubble.background_repair,
             Some(BackgroundRepair::HarmonicLocalV1 { .. })
-        ));
+        );
+        assert!(
+            region.bubble.background_issue.is_none() && !region.bubble.erase.is_empty(),
+            "expected erasable source lettering in {}",
+            path.display()
+        );
         assert!(region.bubble.bounds.width >= region.block.bounds.width);
         assert!(region.bubble.bounds.height >= region.block.bounds.height);
         let layout = typesetter
@@ -492,7 +498,12 @@ fn local_colored_paper_repair_keeps_a_usable_layout() {
         for plan in camel::geometry::prepare_erasures(&source, [&region.bubble]).unwrap() {
             plan.apply(&mut erased).unwrap();
         }
+        assert!(erased != source, "nothing was erased in {}", path.display());
     }
+    assert!(
+        used_local_repair,
+        "fixtures must exercise bounded paper repair"
+    );
 }
 
 #[test]
