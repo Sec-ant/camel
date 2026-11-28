@@ -161,23 +161,8 @@ fn threshold(source: &RgbImage) -> u8 {
     }
     selected
 }
-#[expect(
-    clippy::many_single_char_names,
-    reason = "w/h/r and x/y are conventional raster dimension, radius, and coordinate names"
-)]
 fn dilate(mask: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
-    let mut result = mask.to_vec();
-    for (i, &v) in mask.iter().enumerate() {
-        if v {
-            let (x, y) = (i % w, i / w);
-            for yy in y.saturating_sub(r)..=(y + r).min(h - 1) {
-                for xx in x.saturating_sub(r)..=(x + r).min(w - 1) {
-                    result[yy * w + xx] = true;
-                }
-            }
-        }
-    }
-    result
+    crate::mask::dilate_mask(mask, w, h, r)
 }
 fn spans(mask: &[bool], domain: Rect) -> Vec<Span> {
     let w = domain.width as usize;
