@@ -7,13 +7,13 @@ use std::{
 
 use anyhow::Result;
 
-use crate::{host::FsHost, project::LockedComic};
+use crate::{fs_host::FsHost, project_source::LockedComic};
 
-pub(crate) fn worker_count(requested: Option<usize>, pages: usize) -> usize {
+pub(super) fn worker_count(requested: Option<usize>, pages: usize) -> usize {
     requested.unwrap_or(2).max(1).min(pages.max(1))
 }
 
-pub(crate) fn analyze(
+pub(super) fn analyze_pages(
     source: &Mutex<camel::comic::ComicSource>,
     pages: usize,
     host: &FsHost,

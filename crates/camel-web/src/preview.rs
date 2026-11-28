@@ -20,7 +20,7 @@ use serde::Serialize;
 
 /// The preview JSON; patch images are indices into [`Preview::images`].
 #[derive(Debug, Serialize)]
-pub(crate) struct PreviewDocument {
+struct PreviewDocument {
     erase: Vec<Patch>,
     clean: Vec<Patch>,
     clean_error: Option<String>,
@@ -60,7 +60,7 @@ pub struct Preview {
 }
 
 /// Renders the page's text layers and erase patches from the original image.
-pub(crate) fn render(
+pub(super) fn render(
     record: &Record,
     source: &RgbImage,
     typesetter: &Typesetter,

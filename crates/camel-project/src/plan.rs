@@ -11,6 +11,7 @@ use camel::translation::MAX_SUMMARY_CHARS;
 use serde::{Deserialize, Serialize};
 
 use crate::Record;
+pub use crate::error::PlanError;
 
 /// Pages a planning request sends together; repairs invalidate whole batches.
 pub const BATCH_PAGES: usize = 8;
@@ -63,20 +64,6 @@ impl PlanKey {
                 .collect(),
         }
     }
-}
-
-/// Why a plan is rejected.
-#[derive(Debug, thiserror::Error)]
-pub enum PlanError {
-    /// The plan was made for other source text or preservation flags.
-    #[error("translation plan does not match the project; run camel prepare")]
-    Stale,
-    /// The plan does not list every page exactly once, in order.
-    #[error("{0}")]
-    Invalid(String),
-    /// The edited page is not in the project index.
-    #[error("page {0} is not in the project index")]
-    UnknownPage(usize),
 }
 
 #[derive(Serialize)]

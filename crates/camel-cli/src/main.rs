@@ -1,8 +1,12 @@
 mod batch;
+mod commands;
 mod config;
 mod files;
-mod host;
-mod project;
+mod fs_host;
+mod project_source;
+mod service_options;
+
+use service_options::ServiceArgs;
 
 use std::{
     io::{self, Write},
@@ -10,8 +14,8 @@ use std::{
     process::ExitCode,
 };
 
-use anyhow::{Context, Result};
-use clap::{Args, Parser, Subcommand};
+use anyhow::Result;
+use clap::{Parser, Subcommand};
 
 /// Page analysis and layout allocate many short-lived spans and buffers across
 /// worker threads; mimalloc keeps that path fast without code changes.
@@ -171,102 +175,6 @@ enum Command {
     },
 }
 
-#[derive(Debug, Args)]
-struct ServiceArgs {
-    /// Base URL of an OpenAI-compatible chat completions service.
-    #[arg(long, env = "CAMEL_BASE_URL")]
-    base_url: Option<String>,
-    /// Translation model identifier.
-    #[arg(long, env = "CAMEL_MODEL")]
-    model: Option<String>,
-    /// Use this model if the preferred model remains unavailable or cannot finish.
-    #[arg(long, env = "CAMEL_FALLBACK_MODEL")]
-    fallback_model: Option<String>,
-    /// Read the API key from this file; defaults to the Camel configuration directory.
-    #[arg(long, env = "CAMEL_API_KEY_FILE")]
-    api_key_file: Option<PathBuf>,
-    /// Target language code [default: zh-CN].
-    #[arg(long)]
-    target_language: Option<String>,
-    /// Translate OCR alone, without the page image or visual corrections.
-    #[arg(long)]
-    text_only: bool,
-    /// Read the translation prompt template from a UTF-8 file.
-    #[arg(long)]
-    prompt: Option<PathBuf>,
-}
-
-#[derive(Debug)]
-struct Service {
-    base_url: String,
-    model: String,
-    fallback_model: Option<String>,
-    api_key_file: Option<PathBuf>,
-    target_language: String,
-    text_only: bool,
-    prompt: Option<PathBuf>,
-    request_options: std::collections::BTreeMap<String, serde_json::Value>,
-    variables: std::collections::BTreeMap<String, String>,
-}
-
-impl Service {
-    /// The pipeline's service settings with a prompt template or audit
-    /// policy. The API key is read now but reported missing only when a
-    /// request is needed.
-    fn settings(&self, prompt: Option<String>) -> camel_project::Service {
-        camel_project::Service {
-            base_url: self.base_url.clone(),
-            model: self.model.clone(),
-            fallback_model: self.fallback_model.clone(),
-            target_language: self.target_language.clone(),
-            text_only: self.text_only,
-            prompt,
-            request_options: self.request_options.clone(),
-            variables: self.variables.clone(),
-            api_key: self.api_key(),
-        }
-    }
-
-    fn api_key(&self) -> Result<camel_project::ApiKey, String> {
-        if let Ok(value) = std::env::var("CAMEL_API_KEY") {
-            return Ok(camel_project::ApiKey::new(value));
-        }
-        let path = self
-            .api_key_file
-            .clone()
-            .or_else(|| config::config_dir().map(|path| path.join("api-key")))
-            .ok_or("set CAMEL_API_KEY or --api-key-file")?;
-        std::fs::read_to_string(&path)
-            .map(camel_project::ApiKey::new)
-            .map_err(|error| format!("read API key from {}: {error}", path.display()))
-    }
-}
-
-impl ServiceArgs {
-    fn resolve(self, defaults: config::TranslationDefaults) -> Result<Service> {
-        camel_project::Service::validate_options(&defaults.request_options, &defaults.variables)?;
-        Ok(Service {
-            base_url: self.base_url.or(defaults.base_url).context(
-                "set --base-url, CAMEL_BASE_URL or translation.base_url in the configuration",
-            )?,
-            model: self
-                .model
-                .or(defaults.model)
-                .context("set --model, CAMEL_MODEL or translation.model in the configuration")?,
-            fallback_model: self.fallback_model.or(defaults.fallback_model),
-            api_key_file: self.api_key_file.or(defaults.api_key_file),
-            target_language: self
-                .target_language
-                .or(defaults.target_language)
-                .unwrap_or_else(|| "zh-CN".into()),
-            text_only: self.text_only,
-            prompt: self.prompt.or(defaults.prompt),
-            request_options: defaults.request_options,
-            variables: defaults.variables,
-        })
-    }
-}
-
 fn run(cli: Cli) -> Result<()> {
     let config = config::Config::load(cli.config.as_deref())?;
     match cli.command {
@@ -275,7 +183,7 @@ fn run(cli: Cli) -> Result<()> {
             output,
             models,
             jobs,
-        } => project::analyze(
+        } => commands::analyze(
             &input,
             &output,
             models.or(config.models).as_deref(),
@@ -286,7 +194,7 @@ fn run(cli: Cli) -> Result<()> {
             project,
             analysis,
             output,
-        } => project::refresh(&project, &analysis, &output, cli.quiet),
+        } => commands::refresh(&project, &analysis, &output, cli.quiet),
         Command::Translate {
             project,
             glossary,
@@ -299,10 +207,10 @@ fn run(cli: Cli) -> Result<()> {
             let jobs = jobs
                 .or(config.translation.jobs)
                 .map_or(1, std::num::NonZeroUsize::get);
-            project::translate(
+            commands::translate(
                 &project,
                 &service.resolve(config.translation)?,
-                project::TranslateOptions {
+                commands::TranslateOptions {
                     glossary: glossary.as_deref(),
                     context_from: context_from.as_deref(),
                     quiet: cli.quiet,
@@ -320,7 +228,7 @@ fn run(cli: Cli) -> Result<()> {
             let jobs = jobs
                 .or(config.translation.jobs)
                 .map_or(1, std::num::NonZeroUsize::get);
-            project::prepare(
+            commands::prepare(
                 &project,
                 &service.resolve(config.translation)?,
                 cli.quiet,
@@ -337,7 +245,7 @@ fn run(cli: Cli) -> Result<()> {
             let jobs = jobs
                 .or(config.translation.jobs)
                 .map_or(1, std::num::NonZeroUsize::get);
-            project::audit(
+            commands::audit(
                 &project,
                 &service.resolve(config.translation)?,
                 cli.quiet,
@@ -346,21 +254,21 @@ fn run(cli: Cli) -> Result<()> {
                 &skip_pages,
             )
         }
-        Command::CheckTerms { project, output } => project::check_terms(&project, &output),
+        Command::CheckTerms { project, output } => commands::check_terms(&project, &output),
         Command::CheckLayout {
             project,
             output,
             font,
-        } => project::check_layout(
+        } => commands::check_layout(
             &project,
             font.or(config.font).as_deref(),
             &output,
             cli.quiet,
         ),
-        Command::Review { project, output } => project::export_review(&project, &output),
-        Command::ApplyReview { project, review } => project::apply_review(&project, &review),
-        Command::RepairRegion { project, request } => project::repair_region(&project, &request),
-        Command::RemoveRegion { project, request } => project::remove_region(&project, &request),
+        Command::Review { project, output } => commands::export_review(&project, &output),
+        Command::ApplyReview { project, review } => commands::apply_review(&project, &review),
+        Command::RepairRegion { project, request } => commands::repair_region(&project, &request),
+        Command::RemoveRegion { project, request } => commands::remove_region(&project, &request),
         Command::Export {
             project,
             output,
@@ -371,9 +279,9 @@ fn run(cli: Cli) -> Result<()> {
             report,
         } => {
             if clean {
-                project::erase(&project, &output, mask_output.as_deref(), cli.quiet)
+                commands::erase(&project, &output, mask_output.as_deref(), cli.quiet)
             } else {
-                project::render(
+                commands::render(
                     &project,
                     &output,
                     font.or(config.font).as_deref(),
@@ -385,9 +293,9 @@ fn run(cli: Cli) -> Result<()> {
         }
         Command::Inspect { project, status } => {
             let value = if status {
-                project::inspect_status(&project)?
+                commands::inspect_status(&project)?
             } else {
-                project::inspect(&project)?
+                commands::inspect(&project)?
             };
             let mut stdout = io::stdout().lock();
             serde_json::to_writer_pretty(&mut stdout, &value)?;

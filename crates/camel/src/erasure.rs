@@ -1,5 +1,7 @@
 //! Validated, source-based erasure plans. Pixel patches remain in memory only.
-use crate::{BackgroundModel, BackgroundRepair, Bubble, Rect, Span, inpaint};
+use crate::{
+    BackgroundModel, BackgroundRepair, Bubble, Rect, Span, coordinates::valid_domain, inpaint,
+};
 use image::{Rgb, RgbImage, Rgba, RgbaImage};
 
 /// Failure to validate or apply an erasure plan.
@@ -78,7 +80,7 @@ impl PreparedErase {
     /// Transparent pixels leave the source visible.
     #[must_use]
     pub fn layer(&self) -> Option<EraseLayer> {
-        let bounds = crate::mask::span_bounds(&self.spans)?;
+        let bounds = crate::spans::span_bounds(&self.spans)?;
         let mut image = RgbaImage::new(bounds.width, bounds.height);
         self.for_each_pixel(|x, y, [r, g, b]| {
             image.put_pixel(x - bounds.x, y - bounds.y, Rgba([r, g, b, 255]));
@@ -111,7 +113,7 @@ pub fn prepare_erase(source: &RgbImage, bubble: &Bubble) -> Result<PreparedErase
             "linear model and local repair are mutually exclusive",
         ));
     }
-    let spans = crate::mask::sort_and_merge_spans(bubble.erase.clone());
+    let spans = crate::spans::sort_and_merge_spans(bubble.erase.clone());
     let fill = if let Some(
         BackgroundRepair::HarmonicV1 {
             domain,
@@ -162,19 +164,6 @@ pub fn prepare_erase(source: &RgbImage, bubble: &Bubble) -> Result<PreparedErase
     })
 }
 
-pub(crate) fn valid_domain(domain: Rect, dimensions: (u32, u32)) -> bool {
-    domain.width > 0
-        && domain.height > 0
-        && domain
-            .x
-            .checked_add(domain.width)
-            .is_some_and(|v| v <= dimensions.0)
-        && domain
-            .y
-            .checked_add(domain.height)
-            .is_some_and(|v| v <= dimensions.1)
-}
-
 /// Prepares all regions from the same immutable source before applying any plan.
 ///
 /// Conflicting masks involving a local repair are rejected; existing flat/linear
@@ -196,7 +185,7 @@ pub fn prepare_erasures<'a>(
     for (index, bubble) in bubbles.iter().enumerate() {
         for (other_index, other) in bubbles[..index].iter().enumerate() {
             if (bubble.background_repair.is_some() || other.background_repair.is_some())
-                && crate::mask::overlaps(&plans[index].spans, &plans[other_index].spans)
+                && crate::spans::overlaps(&plans[index].spans, &plans[other_index].spans)
             {
                 return Err(EraseError::Invalid(
                     "overlapping masks include a local paper repair".into(),

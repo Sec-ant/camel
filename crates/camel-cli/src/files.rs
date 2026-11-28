@@ -3,10 +3,13 @@
 
 use std::{
     fs::File,
-    io::{self, Write as _},
+    io::{self, BufReader, Write as _},
     path::{Component, Path, PathBuf},
 };
 
+use anyhow::{Context as _, Result};
+use camel_project::to_json_bytes;
+use serde::Serialize;
 use tempfile::NamedTempFile;
 
 /// Resolves a relative project path with only ordinary path components.
@@ -91,4 +94,24 @@ mod tests {
             std::fs::metadata(&probe).unwrap().permissions().mode() & 0o777
         );
     }
+}
+
+pub(super) fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
+    serde_json::from_reader(BufReader::new(File::open(path)?))
+        .with_context(|| format!("read {}", path.display()))
+}
+
+pub(super) fn save<T: Serialize>(path: &Path, value: &T, replace: bool) -> Result<()> {
+    write_atomic(path, &to_json_bytes(value)?, replace)
+}
+
+/// Writes a synced temporary file next to `path`, then renames it into place.
+pub(super) fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
+    let file = stage(path.parent().context("output has no parent")?, bytes)?;
+    if replace {
+        file.persist(path)?;
+    } else {
+        file.persist_noclobber(path)?;
+    }
+    Ok(())
 }

@@ -2,6 +2,20 @@
 
 use crate::host::HostError;
 
+/// Why a plan is rejected.
+#[derive(Debug, thiserror::Error)]
+pub enum PlanError {
+    /// The plan was made for other source text or preservation flags.
+    #[error("translation plan does not match the project; run camel prepare")]
+    Stale,
+    /// The plan does not list every page exactly once, in order.
+    #[error("{0}")]
+    Invalid(String),
+    /// The edited page is not in the project index.
+    #[error("page {0} is not in the project index")]
+    UnknownPage(usize),
+}
+
 /// Why a pipeline operation failed.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -24,7 +38,7 @@ pub enum Error {
     Translation(#[from] camel::translation::TranslationError),
     /// The translation plan is stale or malformed.
     #[error(transparent)]
-    Plan(#[from] crate::plan::PlanError),
+    Plan(#[from] PlanError),
     /// A page reference or the page bytes are wrong.
     #[error(transparent)]
     Source(#[from] crate::source::SourceError),

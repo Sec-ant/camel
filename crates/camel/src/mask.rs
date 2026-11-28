@@ -7,15 +7,16 @@
 //! re-fingerprinted, and every result is validated with
 //! [`geometry::prepare_erase`] before the bubble changes.
 
-use std::borrow::Cow;
-
 use image::RgbImage;
 
 use crate::{
     BackgroundRepair, Bubble, Rect, Region, Span, TextBlock,
     geometry::{self, Candidate, EraseError},
     inpaint,
+    spans::{dilate_mask, raster_to_spans, sort_and_merge_spans},
 };
+
+pub use crate::spans::{overlaps, span_bounds, subtract};
 
 /// Reasons a manual mask edit is rejected. The bubble is left unchanged.
 #[derive(Debug, thiserror::Error)]
@@ -61,48 +62,6 @@ pub enum MaskError {
     /// The edited bubble failed erase validation against the source image.
     #[error(transparent)]
     Erase(#[from] EraseError),
-}
-
-/// Sorts spans by `(y, start)` and merges overlapping or touching runs on the same row.
-pub(crate) fn sort_and_merge_spans(mut spans: Vec<Span>) -> Vec<Span> {
-    spans.sort_unstable_by_key(|span| (span.y, span.start));
-    let mut merged: Vec<Span> = Vec::with_capacity(spans.len());
-    for span in spans {
-        match merged.last_mut() {
-            Some(last) if last.y == span.y && last.end >= span.start => {
-                last.end = last.end.max(span.end);
-            }
-            _ => merged.push(span),
-        }
-    }
-    merged
-}
-
-/// Converts a row-major boolean raster over `domain` into sorted scanline [`Span`]s.
-pub(crate) fn raster_to_spans(mask: &[bool], domain: Rect) -> Vec<Span> {
-    let width = domain.width as usize;
-    let height = domain.height as usize;
-    let mut spans = Vec::new();
-    for y in 0..height {
-        let row = &mask[y * width..(y + 1) * width];
-        let mut x = 0;
-        while x < width {
-            if !row[x] {
-                x += 1;
-                continue;
-            }
-            let start = x;
-            while x < width && row[x] {
-                x += 1;
-            }
-            spans.push(Span {
-                y: domain.y + y as u32,
-                start: domain.x + start as u32,
-                end: domain.x + x as u32,
-            });
-        }
-    }
-    spans
 }
 
 /// Sorts spans by row and start, merges overlapping or touching runs, and checks
@@ -218,207 +177,6 @@ pub fn set_flat_fill(bubble: &mut Bubble, color: [u8; 3]) {
     bubble.background_model = None;
     bubble.background_repair = None;
     bubble.background_issue = None;
-}
-
-/// Smallest rectangle containing every span, or `None` for an empty mask.
-#[must_use]
-pub fn span_bounds(spans: &[Span]) -> Option<Rect> {
-    let left = spans.iter().map(|span| span.start).min()?;
-    let right = spans.iter().map(|span| span.end).max()?;
-    let top = spans.iter().map(|span| span.y).min()?;
-    let bottom = spans.iter().map(|span| span.y).max()?.checked_add(1)?;
-    Some(Rect {
-        x: left,
-        y: top,
-        width: right.checked_sub(left)?,
-        height: bottom - top,
-    })
-}
-
-fn is_sorted_by_pos(spans: &[Span]) -> bool {
-    spans
-        .windows(2)
-        .all(|pair| (pair[0].y, pair[0].start) <= (pair[1].y, pair[1].start))
-}
-
-fn is_sorted_disjoint(spans: &[Span]) -> bool {
-    spans.windows(2).all(|pair| {
-        pair[0].y < pair[1].y || (pair[0].y == pair[1].y && pair[0].end < pair[1].start)
-    })
-}
-
-fn sorted_spans(spans: &[Span]) -> Cow<'_, [Span]> {
-    if is_sorted_by_pos(spans) {
-        Cow::Borrowed(spans)
-    } else {
-        let mut owned = spans.to_vec();
-        owned.sort_unstable_by_key(|span| (span.y, span.start));
-        Cow::Owned(owned)
-    }
-}
-
-fn sorted_merged_spans(spans: &[Span]) -> Cow<'_, [Span]> {
-    if is_sorted_disjoint(spans) {
-        return Cow::Borrowed(spans);
-    }
-    let mut owned = spans.to_vec();
-    owned.sort_unstable_by_key(|span| (span.y, span.start));
-    let mut merged: Vec<Span> = Vec::with_capacity(owned.len());
-    for span in owned {
-        if span.start >= span.end {
-            continue;
-        }
-        match merged.last_mut() {
-            Some(last) if last.y == span.y && last.end >= span.start => {
-                last.end = last.end.max(span.end);
-            }
-            _ => merged.push(span),
-        }
-    }
-    Cow::Owned(merged)
-}
-
-/// Separable $O(W \cdot H)$ square box dilation of radius `radius`.
-pub(crate) fn dilate_mask(mask: &[bool], width: usize, height: usize, radius: usize) -> Vec<bool> {
-    if width == 0 || height == 0 || radius == 0 {
-        return mask.to_vec();
-    }
-    let mut horiz = vec![false; width * height];
-    let init_x = radius.min(width - 1);
-    for y in 0..height {
-        let row = y * width;
-        let mut active = 0usize;
-        for x in 0..=init_x {
-            active += usize::from(mask[row + x]);
-        }
-        for x in 0..width {
-            horiz[row + x] = active > 0;
-            if x >= radius {
-                active -= usize::from(mask[row + x - radius]);
-            }
-            if x + radius + 1 < width {
-                active += usize::from(mask[row + x + radius + 1]);
-            }
-        }
-    }
-    let mut out = vec![false; width * height];
-    let mut col_counts = vec![0usize; width];
-    let init_y = radius.min(height - 1);
-    for yy in 0..=init_y {
-        let row = &horiz[yy * width..(yy + 1) * width];
-        for (count, &flag) in col_counts.iter_mut().zip(row) {
-            *count += usize::from(flag);
-        }
-    }
-    for y in 0..height {
-        let dst = &mut out[y * width..(y + 1) * width];
-        for (cell, &count) in dst.iter_mut().zip(&col_counts) {
-            *cell = count > 0;
-        }
-        if y >= radius {
-            let leaving = &horiz[(y - radius) * width..(y - radius + 1) * width];
-            for (count, &flag) in col_counts.iter_mut().zip(leaving) {
-                *count -= usize::from(flag);
-            }
-        }
-        if y + radius + 1 < height {
-            let entering = &horiz[(y + radius + 1) * width..(y + radius + 2) * width];
-            for (count, &flag) in col_counts.iter_mut().zip(entering) {
-                *count += usize::from(flag);
-            }
-        }
-    }
-    out
-}
-
-/// Removes every pixel covered by `blocked` from `spans`.
-#[must_use]
-pub fn subtract(spans: &[Span], blocked: &[Span]) -> Vec<Span> {
-    if spans.is_empty() || blocked.is_empty() {
-        return spans.to_vec();
-    }
-    let blocked = sorted_merged_spans(blocked);
-    let mut out = Vec::with_capacity(spans.len());
-    let sorted_input = is_sorted_by_pos(spans);
-    let mut row_start = 0usize;
-    let mut last_y = None;
-    for span in spans {
-        if span.start >= span.end {
-            continue;
-        }
-        if sorted_input {
-            if last_y != Some(span.y) {
-                while row_start < blocked.len() && blocked[row_start].y < span.y {
-                    row_start += 1;
-                }
-                last_y = Some(span.y);
-            }
-        } else {
-            row_start = blocked.partition_point(|block| block.y < span.y);
-        }
-        let mut cursor = span.start;
-        let mut j = row_start;
-        while j < blocked.len() && blocked[j].y == span.y {
-            let block = blocked[j];
-            j += 1;
-            if block.end <= cursor {
-                continue;
-            }
-            if block.start >= span.end {
-                break;
-            }
-            if block.start > cursor {
-                out.push(Span {
-                    y: span.y,
-                    start: cursor,
-                    end: block.start,
-                });
-            }
-            cursor = block.end;
-            if cursor >= span.end {
-                break;
-            }
-        }
-        if cursor < span.end {
-            out.push(Span {
-                y: span.y,
-                start: cursor,
-                end: span.end,
-            });
-        }
-    }
-    out
-}
-
-/// True when two masks share at least one pixel.
-#[must_use]
-pub fn overlaps(a: &[Span], b: &[Span]) -> bool {
-    if a.is_empty() || b.is_empty() {
-        return false;
-    }
-    let a = sorted_spans(a);
-    let b = sorted_spans(b);
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < a.len() && j < b.len() {
-        let left = a[i];
-        let right = b[j];
-        if left.start >= left.end {
-            i += 1;
-        } else if right.start >= right.end {
-            j += 1;
-        } else if left.y < right.y {
-            i += 1;
-        } else if right.y < left.y {
-            j += 1;
-        } else if left.end <= right.start {
-            i += 1;
-        } else if right.end <= left.start {
-            j += 1;
-        } else {
-            return true;
-        }
-    }
-    false
 }
 
 /// Reasons [`fit_block`] could not derive usable geometry for a new block.

@@ -69,6 +69,7 @@ pub struct PagePlan<T> {
 
 impl<T> PagePlan<T> {
     /// The first typesetting error, for callers that reject partial pages.
+    #[must_use]
     pub fn take_layout_error(&mut self) -> Option<LayoutError> {
         self.retained
             .iter_mut()
@@ -297,6 +298,7 @@ pub fn plan_clean(record: &Record) -> CleanPlan<'_> {
 
 /// Removes translations that would cover regions keeping their original,
 /// repeating until stable, and returns the IDs removed.
+#[must_use]
 pub fn preserve_overlapping_originals(page: &mut Page) -> Vec<u32> {
     let mut preserved = Vec::new();
     loop {
