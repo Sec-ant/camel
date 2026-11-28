@@ -10,7 +10,7 @@ use std::{
     process::ExitCode,
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 
 /// Page analysis and layout allocate many short-lived spans and buffers across
@@ -244,25 +244,7 @@ impl Service {
 
 impl ServiceArgs {
     fn resolve(self, defaults: config::TranslationDefaults) -> Result<Service> {
-        for key in defaults.request_options.keys() {
-            if ["model", "messages", "stream"].contains(&key.as_str()) {
-                bail!("translation.request_options cannot override {key}");
-            }
-        }
-        for key in defaults.variables.keys() {
-            if [
-                "target_language",
-                "style",
-                "terminology",
-                "context",
-                "visual",
-                "response_schema",
-            ]
-            .contains(&key.as_str())
-            {
-                bail!("translation.variables cannot override built-in variable {key}");
-            }
-        }
+        camel_project::Service::validate_options(&defaults.request_options, &defaults.variables)?;
         Ok(Service {
             base_url: self.base_url.or(defaults.base_url).context(
                 "set --base-url, CAMEL_BASE_URL or translation.base_url in the configuration",

@@ -5,7 +5,7 @@ import { t } from "./i18n.ts";
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import { JobView } from "./JobView.tsx";
-import { errorMessage } from "./OpenScreen.tsx";
+import { errorMessage } from "./open-shared.tsx";
 import { currentJob, jobRunning, jobVersion, runOperation } from "./pipeline/jobs.ts";
 import type { JobSpec, OperationKind } from "./pipeline/protocol.ts";
 import { onRadioGroupKey } from "./radio.ts";

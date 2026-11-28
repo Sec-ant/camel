@@ -643,8 +643,10 @@ struct PrepareOptions {
 #[wasm_bindgen]
 pub async fn prepare(host: JsHost, options: String) -> Result<String, JsValue> {
     let options: PrepareOptions = parse(&options)?;
+    let service: Service = options.service.into();
+    service.validate().map_err(|error| pipeline_error(&error))?;
     let host = BrowserHost::new(host);
-    camel_project::prepare::prepare(&host, &options.service.into(), options.jobs.max(1))
+    camel_project::prepare::prepare(&host, &service, options.jobs.max(1))
         .await
         .map_err(|error| pipeline_error(&error))?;
     Ok(outcome(
@@ -677,6 +679,8 @@ pub async fn translate(
     context: Option<JsHost>,
 ) -> Result<String, JsValue> {
     let options: TranslateRunOptions = parse(&options)?;
+    let service: Service = options.service.into();
+    service.validate().map_err(|error| pipeline_error(&error))?;
     let glossary = options
         .glossary
         .map(|text| {
@@ -690,7 +694,7 @@ pub async fn translate(
         &host,
         &ContextProjects(context),
         &mut ReaderPages(pages),
-        &options.service.into(),
+        &service,
         &TranslateOptions {
             glossary,
             context_from,
@@ -723,15 +727,13 @@ struct AuditOptions {
 #[wasm_bindgen]
 pub async fn audit(host: JsHost, options: String) -> Result<String, JsValue> {
     let options: AuditOptions = parse(&options)?;
+    let service: Service = options.service.into();
+    service.validate().map_err(|error| pipeline_error(&error))?;
     let host = BrowserHost::new(host);
-    let review = camel_project::audit::audit(
-        &host,
-        &options.service.into(),
-        options.jobs.max(1),
-        &options.skip_pages,
-    )
-    .await
-    .map_err(|error| pipeline_error(&error))?;
+    let review =
+        camel_project::audit::audit(&host, &service, options.jobs.max(1), &options.skip_pages)
+            .await
+            .map_err(|error| pipeline_error(&error))?;
     let bytes = to_json_bytes(&review).map_err(|error| js_error(&error))?;
     save_report(&host, &options.output, &bytes).await?;
     if !review.audit_failures.is_empty() {

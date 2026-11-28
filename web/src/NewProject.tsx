@@ -6,7 +6,7 @@ import { useEffect, useState } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { ComicSelection } from "./comic-selection.ts";
 import { JobView } from "./JobView.tsx";
-import { Slot, type Check, comicName, errorMessage } from "./OpenScreen.tsx";
+import { Slot, type Check, comicName, errorMessage } from "./open-shared.tsx";
 import { currentJob, defaultWorkers, jobRunning, jobVersion, runAnalysis } from "./pipeline/jobs.ts";
 import { Session } from "./session.ts";
 import { start } from "./state.ts";

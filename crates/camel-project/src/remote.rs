@@ -70,6 +70,53 @@ pub struct Service {
     pub api_key: Result<ApiKey, String>,
 }
 
+impl Service {
+    /// Rejects reserved `request_options` and `variables` keys that would
+    /// override protocol fields or built-in prompt variables.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Message`] naming the offending key.
+    pub fn validate(&self) -> Result<(), Error> {
+        Self::validate_options(&self.request_options, &self.variables)
+    }
+
+    /// Validates `request_options` and `variables` maps against reserved keys.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Message`] naming the offending key.
+    pub fn validate_options(
+        request_options: &BTreeMap<String, Value>,
+        variables: &BTreeMap<String, String>,
+    ) -> Result<(), Error> {
+        for key in request_options.keys() {
+            if ["model", "messages", "stream"].contains(&key.as_str()) {
+                return crate::error::fail(format!(
+                    "translation.request_options cannot override {key}"
+                ));
+            }
+        }
+        for key in variables.keys() {
+            if [
+                "target_language",
+                "style",
+                "terminology",
+                "context",
+                "visual",
+                "response_schema",
+            ]
+            .contains(&key.as_str())
+            {
+                return crate::error::fail(format!(
+                    "translation.variables cannot override built-in variable {key}"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Settings shared by every request of one operation.
 #[derive(Debug)]
 pub(crate) struct Client {
@@ -86,6 +133,7 @@ pub(crate) struct Client {
 
 impl Client {
     pub(crate) fn new(service: &Service, cache: bool, prompt: Option<&str>) -> Result<Self, Error> {
+        service.validate()?;
         let key = service
             .api_key
             .as_ref()

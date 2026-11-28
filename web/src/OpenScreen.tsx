@@ -2,10 +2,10 @@ import { t } from "./i18n.ts";
 // First-run screen: open an existing project (folder, comic, font, recent projects) or create
 // a new one (see NewProject.tsx).
 
-import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { call, openComic } from "./engine.ts";
 import { NewProject, analysisStarting } from "./NewProject.tsx";
+import { type Check, Slot, comicName, errorMessage } from "./open-shared.tsx";
 import { ComicSelection } from "./comic-selection.ts";
 import { jobRunning, jobVersion } from "./pipeline/jobs.ts";
 import { openReader, reader, storedComic } from "./reader.ts";
@@ -52,16 +52,6 @@ interface ComicState {
   /** Opened in the page-engine worker; handed to the session when the workbench opens. */
   readonly id: number;
   readonly pages: string[];
-}
-
-export type Check = { readonly state: "idle" | "checking" | "ok" } | { readonly state: "error"; readonly message: string };
-
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-export function comicName(choice: ComicChoice): string {
-  return choice.comic.kind === "archive" ? choice.comic.file.name : `${choice.comic.name}/`;
 }
 
 export function OpenScreen() {
@@ -474,31 +464,5 @@ function OpenProject({ mayOpenStarter }: { readonly mayOpenStarter: () => boolea
         </section>
       )}
     </>
-  );
-}
-
-export function Slot(props: {
-  number: number;
-  title: string;
-  note: string;
-  check: Check;
-  status: string | null | false;
-  warning?: string | null;
-  children: ComponentChildren;
-}) {
-  const { check } = props;
-  return (
-    <div class="slot">
-      <span class="mono slot-number">{props.number}</span>
-      <div class="slot-body">
-        <h3>{props.title}</h3>
-        <p class="helper">{t(props.note)}</p>
-        {check.state === "checking" && <p class="mono">{t("Checking…")}</p>}
-        {check.state === "error" && <p class="alert slot-alert">{t(check.message)}</p>}
-        {check.state === "ok" && props.status && <p class="mono">{props.status}</p>}
-        {check.state !== "error" && props.warning && <p class="helper">{t(props.warning)}</p>}
-      </div>
-      <div class="buttons">{props.children}</div>
-    </div>
   );
 }
