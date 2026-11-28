@@ -63,6 +63,48 @@ pub enum MaskError {
     Erase(#[from] EraseError),
 }
 
+/// Sorts spans by `(y, start)` and merges overlapping or touching runs on the same row.
+pub(crate) fn sort_and_merge_spans(mut spans: Vec<Span>) -> Vec<Span> {
+    spans.sort_unstable_by_key(|span| (span.y, span.start));
+    let mut merged: Vec<Span> = Vec::with_capacity(spans.len());
+    for span in spans {
+        match merged.last_mut() {
+            Some(last) if last.y == span.y && last.end >= span.start => {
+                last.end = last.end.max(span.end);
+            }
+            _ => merged.push(span),
+        }
+    }
+    merged
+}
+
+/// Converts a row-major boolean raster over `domain` into sorted scanline [`Span`]s.
+pub(crate) fn raster_to_spans(mask: &[bool], domain: Rect) -> Vec<Span> {
+    let width = domain.width as usize;
+    let height = domain.height as usize;
+    let mut spans = Vec::new();
+    for y in 0..height {
+        let row = &mask[y * width..(y + 1) * width];
+        let mut x = 0;
+        while x < width {
+            if !row[x] {
+                x += 1;
+                continue;
+            }
+            let start = x;
+            while x < width && row[x] {
+                x += 1;
+            }
+            spans.push(Span {
+                y: domain.y + y as u32,
+                start: domain.x + start as u32,
+                end: domain.x + x as u32,
+            });
+        }
+    }
+    spans
+}
+
 /// Sorts spans by row and start, merges overlapping or touching runs, and checks
 /// that every span is non-empty and lies inside an image of `dimensions`.
 ///
@@ -70,7 +112,7 @@ pub enum MaskError {
 ///
 /// Returns [`MaskError::OutsideImage`] for the first empty or out-of-bounds span.
 pub fn normalize_spans(
-    mut spans: Vec<Span>,
+    spans: Vec<Span>,
     (width, height): (u32, u32),
 ) -> Result<Vec<Span>, MaskError> {
     if let Some(&span) = spans
@@ -83,17 +125,7 @@ pub fn normalize_spans(
             height,
         });
     }
-    spans.sort_unstable_by_key(|span| (span.y, span.start));
-    let mut merged: Vec<Span> = Vec::with_capacity(spans.len());
-    for span in spans {
-        match merged.last_mut() {
-            Some(last) if last.y == span.y && last.end >= span.start => {
-                last.end = last.end.max(span.end);
-            }
-            _ => merged.push(span),
-        }
-    }
-    Ok(merged)
+    Ok(sort_and_merge_spans(spans))
 }
 
 /// Replaces a bubble's erase mask and refits its paper fill to the new mask.
@@ -556,28 +588,6 @@ pub fn rectangle_bubble(image: &RgbImage, rect: Rect) -> Option<Bubble> {
         }
     }
     let erase = dilate_mask(&ink, width, height, 1);
-    let spans = |mask: &[bool]| -> Vec<Span> {
-        let mut spans = Vec::new();
-        for y in 0..height {
-            let mut x = 0;
-            while x < width {
-                if mask[y * width + x] {
-                    let start = x;
-                    while x < width && mask[y * width + x] {
-                        x += 1;
-                    }
-                    spans.push(Span {
-                        y: bounds.y + y as u32,
-                        start: bounds.x + start as u32,
-                        end: bounds.x + x as u32,
-                    });
-                } else {
-                    x += 1;
-                }
-            }
-        }
-        spans
-    };
     Some(Bubble {
         bounds,
         interior: (bounds.y..bottom)
@@ -587,8 +597,8 @@ pub fn rectangle_bubble(image: &RgbImage, rect: Rect) -> Option<Bubble> {
                 end: right,
             })
             .collect(),
-        glyphs: spans(&ink),
-        erase: spans(&erase),
+        glyphs: raster_to_spans(&ink, bounds),
+        erase: raster_to_spans(&erase, bounds),
         background,
         background_model: None,
         background_repair: None,

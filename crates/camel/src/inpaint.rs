@@ -165,27 +165,7 @@ fn dilate(mask: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
     crate::mask::dilate_mask(mask, w, h, r)
 }
 fn spans(mask: &[bool], domain: Rect) -> Vec<Span> {
-    let w = domain.width as usize;
-    let mut result = Vec::new();
-    for y in 0..domain.height as usize {
-        let mut x = 0;
-        while x < w {
-            if !mask[y * w + x] {
-                x += 1;
-                continue;
-            }
-            let start = x;
-            while x < w && mask[y * w + x] {
-                x += 1;
-            }
-            result.push(Span {
-                y: domain.y + y as u32,
-                start: domain.x + start as u32,
-                end: domain.x + x as u32,
-            });
-        }
-    }
-    result
+    crate::mask::raster_to_spans(mask, domain)
 }
 
 pub(crate) fn propose(

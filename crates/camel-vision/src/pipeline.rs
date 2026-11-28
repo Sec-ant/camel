@@ -14,21 +14,6 @@ use crate::{
     DetectionKind, Detector, Error, RecognizedWord, Recognizer, model_error, pool, segment::Ink,
 };
 
-fn erase_masks_overlap(a: &[camel::Span], b: &[camel::Span]) -> bool {
-    let (mut i, mut j) = (0, 0);
-    while i < a.len() && j < b.len() {
-        let (left, right) = (a[i], b[j]);
-        if left.y < right.y || left.y == right.y && left.end <= right.start {
-            i += 1;
-        } else if right.y < left.y || left.y == right.y && right.end <= left.start {
-            j += 1;
-        } else {
-            return true;
-        }
-    }
-    false
-}
-
 fn uniform_detection(image: &RgbImage, bounds: Rect) -> bool {
     let first = image.get_pixel(bounds.x, bounds.y);
     (bounds.y..bounds.bottom())
@@ -556,7 +541,7 @@ impl Engine {
                     || replacement.bubble.background_issue.is_some()
                     || page.regions.iter().any(|other| {
                         other.block.id != replacement.block.id
-                            && erase_masks_overlap(&replacement.bubble.erase, &other.bubble.erase)
+                            && camel::mask::overlaps(&replacement.bubble.erase, &other.bubble.erase)
                     })
                 {
                     continue;

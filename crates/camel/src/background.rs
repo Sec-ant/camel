@@ -311,7 +311,7 @@ fn support_conflicting_white_paper(
             && region.bubble.background.into_iter().all(|c| c >= 225)
             && repairs.iter().any(|other| {
                 !std::ptr::eq(region, *other)
-                    && crate::erasure::overlaps(&region.bubble.erase, &other.bubble.erase)
+                    && crate::mask::overlaps(&region.bubble.erase, &other.bubble.erase)
             })
         {
             independent_paper[index] = enclosed_white_text(image, region, candidates);
@@ -378,7 +378,7 @@ fn resolve_repair_conflicts(page: &mut Page, independent_paper: &[bool], local_f
         for (j, other) in page.regions[..i].iter().enumerate() {
             if (region.bubble.background_repair.is_some()
                 || other.bubble.background_repair.is_some())
-                && crate::erasure::overlaps(&region.bubble.erase, &other.bubble.erase)
+                && crate::mask::overlaps(&region.bubble.erase, &other.bubble.erase)
             {
                 let local_i = local_fallback.get(i).copied().unwrap_or(false);
                 let local_j = local_fallback.get(j).copied().unwrap_or(false);

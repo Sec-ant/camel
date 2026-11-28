@@ -16,7 +16,7 @@ use crate::{
     check_layout::word_break_hints,
     error::{Error, fail},
     host::{Event, ExportAction, Host, HostError, PageSource},
-    render::{RetainReason, native_glyph_masks, overlaps_original, plan_page},
+    render::{RetainReason, plan_clean, plan_page},
     store::{page_image, read_json},
     to_json_bytes,
 };
@@ -551,17 +551,7 @@ pub async fn erase(
         }
         let filename = image_name(i);
         let preserve_page = record.preserve_original;
-        let check_glyphs = native_glyph_masks(record.analysis.as_ref());
-        let mut skipped: Vec<_> = record
-            .page
-            .regions
-            .iter()
-            .map(|region| {
-                preserve_page
-                    || record.preserved_regions.contains(&region.block.id)
-                    || check_glyphs && region.bubble.glyphs.is_empty()
-            })
-            .collect();
+        let clean = plan_clean(&record);
         let mut issues = if record.preserve_original && !record.has_content_filter() {
             Vec::new()
         } else {
@@ -571,49 +561,20 @@ pub async fn erase(
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()
         };
-        for (region, skip) in record.page.regions.iter().zip(&skipped) {
-            if *skip && !preserve_page && !record.preserved_regions.contains(&region.block.id) {
-                issues.push(format!(
-                    "region {} has no glyph mask; original retained",
-                    region.block.id
-                ));
+        for (id, reason) in &clean.retained {
+            match reason {
+                RetainReason::MissingGlyphMask => {
+                    issues.push(format!("region {id} has no glyph mask; original retained"));
+                }
+                RetainReason::OverlapsRetained => {
+                    issues.push(format!(
+                        "region {id} overlaps retained original; original retained"
+                    ));
+                }
+                _ => {}
             }
         }
-        while skipped.iter().any(|&skip| skip) {
-            let overlaps: Vec<_> = record
-                .page
-                .regions
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| !skipped[*i])
-                .filter(|(_, region)| {
-                    record
-                        .page
-                        .regions
-                        .iter()
-                        .enumerate()
-                        .any(|(j, other)| skipped[j] && overlaps_original(region, other))
-                })
-                .map(|(i, _)| i)
-                .collect();
-            if overlaps.is_empty() {
-                break;
-            }
-            for i in overlaps {
-                skipped[i] = true;
-                issues.push(format!(
-                    "region {} overlaps retained original; original retained",
-                    record.page.regions[i].block.id
-                ));
-            }
-        }
-        let selected: Vec<_> = record
-            .page
-            .regions
-            .iter()
-            .zip(&skipped)
-            .filter_map(|(region, skip)| (!skip).then_some(region))
-            .collect();
+        let selected = clean.selected;
         let erasures =
             camel::geometry::prepare_erasures(&image, selected.iter().map(|region| &region.bubble))
                 .map_err(|error| {

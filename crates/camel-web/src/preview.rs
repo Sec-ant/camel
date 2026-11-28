@@ -10,7 +10,7 @@ use camel::{
 };
 use camel_project::{
     Record,
-    render::{RetainReason, native_glyph_masks, overlaps_original, plan_page},
+    render::{RetainReason, plan_clean, plan_page},
 };
 use image::{
     ImageEncoder as _, RgbImage, RgbaImage,
@@ -104,47 +104,7 @@ pub(crate) fn render(
         );
     }
     let (layers, erasures) = plan.rendered.unwrap_or_default();
-    let mut skipped: Vec<_> = record
-        .page
-        .regions
-        .iter()
-        .map(|region| {
-            record.preserve_original
-                || record.preserved_regions.contains(&region.block.id)
-                || native_glyph_masks(record.analysis.as_ref()) && region.bubble.glyphs.is_empty()
-        })
-        .collect();
-    loop {
-        let overlaps: Vec<_> = record
-            .page
-            .regions
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !skipped[*i])
-            .filter(|(_, region)| {
-                record
-                    .page
-                    .regions
-                    .iter()
-                    .enumerate()
-                    .any(|(j, other)| skipped[j] && overlaps_original(region, other))
-            })
-            .map(|(i, _)| i)
-            .collect();
-        if overlaps.is_empty() {
-            break;
-        }
-        for i in overlaps {
-            skipped[i] = true;
-        }
-    }
-    let selected: Vec<_> = record
-        .page
-        .regions
-        .iter()
-        .zip(skipped)
-        .filter_map(|(region, skip)| (!skip).then_some(region))
-        .collect();
+    let selected = plan_clean(record).selected;
     let same_erasure_set = selected.len() == erasures.len()
         && selected
             .iter()
