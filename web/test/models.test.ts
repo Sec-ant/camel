@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { publishModels, readModels } from "../src/storage/models.ts";
-import type { KeyValue } from "../src/storage/store.ts";
+import type { KeyValue } from "../src/storage/idb.ts";
 
 function missing(): DOMException { return new DOMException("missing", "NotFoundError"); }
 class Folder {
