@@ -18,7 +18,7 @@ import type {
   OperationResult,
   PipelineEvent,
   PipelineRequests,
-} from "./protocol.ts";
+} from "./job-protocol.ts";
 
 export type JobKind = OperationKind | "analyze";
 export type JobStatus = "running" | "cancelling" | "finalizing" | "done" | "failed" | "cancelled";

@@ -10,7 +10,7 @@ import { ComicSelection } from "./comic-selection.ts";
 import { jobRunning, jobVersion } from "./pipeline/jobs.ts";
 import { openReader, reader, storedComic } from "./reader.ts";
 import { installStarterProject } from "./starter.ts";
-import { recordReference } from "./protocol.ts";
+import { recordReference } from "./preview-protocol.ts";
 import { Session, readIndex } from "./session.ts";
 import { openMode, start } from "./state.ts";
 import {

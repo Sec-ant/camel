@@ -21,7 +21,7 @@ import init, {
 } from "../wasm/camel_web.js";
 import { Cancellation, createHost } from "./host.ts";
 import { exportSnapshot } from "./snapshot.ts";
-import type { JobSpec, OperationResult, PipelineEvent, PipelineRequests } from "./protocol.ts";
+import type { JobSpec, OperationResult, PipelineEvent, PipelineRequests } from "./job-protocol.ts";
 
 const WASM = new URL("camel_web_bg.wasm", import.meta.url);
 

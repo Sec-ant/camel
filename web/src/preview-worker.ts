@@ -3,7 +3,7 @@
 // rendered previews.
 
 import { type PageSource, openPageSource } from "./comic-source.ts";
-import { type RecordSummary, type Requests, recordReference, referenceIndex } from "./protocol.ts";
+import { type RecordSummary, type Requests, recordReference, referenceIndex } from "./preview-protocol.ts";
 import { type Handlers, serve } from "./rpc.ts";
 import init, { Workbench, applyEdits, repairPlan, summarize, verifyPage } from "./wasm/camel_web.js";
 

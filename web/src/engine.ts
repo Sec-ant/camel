@@ -1,6 +1,6 @@
 // Main-thread client for the page-engine worker (comic reader, documents, previews, edits).
 
-import type { Requests } from "./protocol.ts";
+import type { Requests } from "./preview-protocol.ts";
 import { WorkerClient } from "./rpc.ts";
 import type { ComicFiles } from "./storage/files.ts";
 
