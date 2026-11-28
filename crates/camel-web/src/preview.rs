@@ -10,7 +10,7 @@ use camel::{
 };
 use camel_project::{
     Record,
-    render::{RetainReason, native_glyph_masks, overlaps_original, plan_page},
+    render::{RetainReason, plan_clean, plan_page},
 };
 use image::{
     ImageEncoder as _, RgbImage, RgbaImage,
@@ -20,7 +20,7 @@ use serde::Serialize;
 
 /// The preview JSON; patch images are indices into [`Preview::images`].
 #[derive(Debug, Serialize)]
-pub(crate) struct PreviewDocument {
+struct PreviewDocument {
     erase: Vec<Patch>,
     clean: Vec<Patch>,
     clean_error: Option<String>,
@@ -29,7 +29,7 @@ pub(crate) struct PreviewDocument {
     retained: Vec<RetainedView>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 struct Patch {
     region: u32,
     bounds: Rect,
@@ -60,7 +60,7 @@ pub struct Preview {
 }
 
 /// Renders the page's text layers and erase patches from the original image.
-pub(crate) fn render(
+pub(super) fn render(
     record: &Record,
     source: &RgbImage,
     typesetter: &Typesetter,
@@ -104,49 +104,12 @@ pub(crate) fn render(
         );
     }
     let (layers, erasures) = plan.rendered.unwrap_or_default();
-    let mut skipped: Vec<_> = record
-        .page
-        .regions
-        .iter()
-        .map(|region| {
-            record.preserve_original
-                || record.preserved_regions.contains(&region.block.id)
-                || native_glyph_masks(record.analysis.as_ref()) && region.bubble.glyphs.is_empty()
-        })
-        .collect();
-    loop {
-        let overlaps: Vec<_> = record
-            .page
-            .regions
+    let selected = plan_clean(record).selected;
+    let same_erasure_set = selected.len() == erasures.len()
+        && selected
             .iter()
-            .enumerate()
-            .filter(|(i, _)| !skipped[*i])
-            .filter(|(_, region)| {
-                record
-                    .page
-                    .regions
-                    .iter()
-                    .enumerate()
-                    .any(|(j, other)| skipped[j] && overlaps_original(region, other))
-            })
-            .map(|(i, _)| i)
-            .collect();
-        if overlaps.is_empty() {
-            break;
-        }
-        for i in overlaps {
-            skipped[i] = true;
-        }
-    }
-    let selected: Vec<_> = record
-        .page
-        .regions
-        .iter()
-        .zip(skipped)
-        .filter_map(|(region, skip)| (!skip).then_some(region))
-        .collect();
-    let clean_erasures =
-        geometry::prepare_erasures(source, selected.iter().map(|region| &region.bubble));
+            .zip(&erasures)
+            .all(|(region, (id, _))| region.block.id == *id);
     let mut images = Vec::with_capacity(layers.len() + erasures.len());
     let mut erase = Vec::with_capacity(erasures.len());
     for (region, prepared) in erasures {
@@ -159,22 +122,30 @@ pub(crate) fn render(
             images.push(png(&layer.image)?);
         }
     }
-    let mut clean = Vec::new();
-    let clean_error = match clean_erasures {
-        Ok(erasures) => {
-            for (region, prepared) in selected.into_iter().zip(erasures) {
-                if let Some(layer) = prepared.layer() {
-                    clean.push(Patch {
-                        region: region.block.id,
-                        bounds: layer.bounds,
-                        image: images.len(),
-                    });
-                    images.push(png(&layer.image)?);
+    let (clean, clean_error) = if same_erasure_set {
+        (erase.clone(), None)
+    } else {
+        let mut clean = Vec::new();
+        let error = match geometry::prepare_erasures(
+            source,
+            selected.iter().map(|region| &region.bubble),
+        ) {
+            Ok(clean_erasures) => {
+                for (region, prepared) in selected.into_iter().zip(clean_erasures) {
+                    if let Some(layer) = prepared.layer() {
+                        clean.push(Patch {
+                            region: region.block.id,
+                            bounds: layer.bounds,
+                            image: images.len(),
+                        });
+                        images.push(png(&layer.image)?);
+                    }
                 }
+                None
             }
-            None
-        }
-        Err(error) => Some(error.to_string()),
+            Err(error) => Some(error.to_string()),
+        };
+        (clean, error)
     };
     let mut text = Vec::with_capacity(layers.len());
     let mut layouts = Vec::with_capacity(layers.len());

@@ -1,0 +1,281 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1354" viewBox="0 0 1440 1354" role="img" aria-labelledby="title desc">
+  <title id="title">Camel architecture and workflow internals</title>
+  <desc id="desc">The CLI and browser workers drive shared Rust workflows. Page analysis decodes, detects and segments, recognizes and reconciles, then saves a page record. Translation reads scenes, builds requests, validates replies and updates records. Audit, local checks and manual edits share project records. Preview and export share decisions about erasure and typesetting. A Host adapter handles project files and model API requests. The final panel lists all nine direct crate dependencies.</desc>
+  <defs>
+    <marker id="flow-tip" viewBox="0 0 10 10" markerWidth="8" markerHeight="8" refX="8" refY="5" orient="auto-start-reverse">
+      <path d="M2 1l5 4-5 4" fill="none" stroke="#244666" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="data-tip" viewBox="0 0 10 10" markerWidth="8" markerHeight="8" refX="8" refY="5" orient="auto-start-reverse">
+      <path d="M2 1l5 4-5 4" fill="none" stroke="#287266" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="api-tip" viewBox="0 0 10 10" markerWidth="8" markerHeight="8" refX="8" refY="5" orient="auto-start-reverse">
+      <path d="M2 1l5 4-5 4" fill="none" stroke="#a16a24" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    text { fill: #17324d; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif }
+    .title { font-size: 42px; font-weight: 700; letter-spacing: -.6px }
+    .heading { font-size: 23px; font-weight: 700 }
+    .label { font-size: 20px; font-weight: 700 }
+    .step-title { font-size: 19px; font-weight: 700 }
+    .body { font-size: 18px; fill: #38516b }
+    .small { font-size: 17px; fill: #3d566f }
+    .code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 15px; fill: #405b75 }
+    .inverse { fill: #fff }
+    .soft-inverse { fill: #d8e6f3 }
+    .blue { fill: #235a91 }
+    .teal { fill: #22665c }
+    .amber { fill: #805019 }
+    .rule { fill: none; stroke: #cddae7; stroke-width: 1.4 }
+    .surface { fill: #f3f7fb; stroke: #cddae7; stroke-width: 1.4 }
+    .lane { fill: #fff; stroke: #c9d8e6; stroke-width: 1.4 }
+    .step { fill: #f5f8fc; stroke: #d2dfeb; stroke-width: 1.3 }
+    .local-data { fill: #ecf6f3; stroke: #b6d2c9; stroke-width: 1.4 }
+    .external { fill: #fcf5e9; stroke: #e2c79f; stroke-width: 1.4 }
+    .flow, .data-flow, .api-flow { fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+    .flow { stroke: #244666; marker-end: url(#flow-tip) }
+    .data-flow { stroke: #287266; marker-end: url(#data-tip) }
+    .api-flow { stroke: #a16a24; stroke-dasharray: 5 5; marker-start: url(#api-tip); marker-end: url(#api-tip) }
+  </style>
+
+  <rect width="1440" height="1354" fill="#fff"/>
+  <text class="title" x="44" y="62">Camel architecture &amp; workflow internals</text>
+  <text class="body" x="45" y="94">From source pages and OCR through translation, page edits and export</text>
+  <path class="rule" d="M44 114h1352"/>
+
+  <g id="entry-points">
+    <g id="terminal">
+      <rect class="surface" x="44" y="136" width="656" height="116" rx="8"/>
+      <text class="label" x="64" y="168">Terminal CLI</text>
+      <text class="code" x="680" y="167" text-anchor="end">crates/camel-cli</text>
+      <text class="body" x="64" y="198">Commands dispatch jobs. The batch runner analyzes pages in parallel.</text>
+      <text class="code" x="64" y="225">commands, batch, fs_host, project_source</text>
+    </g>
+    <g id="browser">
+      <rect class="surface" x="740" y="136" width="656" height="116" rx="8"/>
+      <text class="label" x="760" y="168">Browser workbench</text>
+      <text class="code" x="1376" y="167" text-anchor="end">web/src + crates/camel-web</text>
+      <text class="body" x="760" y="198">Analysis, project jobs and preview run in Web Workers.</text>
+      <text class="code" x="760" y="225">analyzer, jobs-worker, preview-worker</text>
+    </g>
+    <path class="flow" d="M372 252v42"/>
+    <path class="flow" d="M1068 252v42"/>
+  </g>
+
+  <g id="local-runtime">
+    <rect x="44" y="295" width="1352" height="813" rx="10" fill="#f3f7fb" stroke="#244666" stroke-width="1.6"/>
+    <path d="M54 295h1332a10 10 0 0 1 10 10v34H44v-34a10 10 0 0 1 10-10Z" fill="#193650"/>
+    <text class="heading inverse" x="65" y="325">Local processing</text>
+    <text class="small soft-inverse" x="1376" y="324" text-anchor="end">camel-project workflows in the native CLI and WebAssembly workers</text>
+
+    <g id="analysis">
+      <rect class="lane" x="64" y="358" width="1064" height="167" rx="8"/>
+      <text class="label blue" x="82" y="388">Page analysis</text>
+      <text class="code" x="1110" y="387" text-anchor="end">workflows/analyze.rs</text>
+      <g id="decode">
+        <rect class="step" x="82" y="404" width="244" height="103" rx="6"/>
+        <text class="step-title" x="95" y="428">Open and decode</text>
+        <text class="small" x="95" y="451">Read one source page.</text>
+        <text class="small" x="95" y="471">Decode it to RGB pixels.</text>
+        <text class="code" x="95" y="494">PageSource, source</text>
+      </g>
+      <g id="detection">
+        <rect class="step" x="343" y="404" width="244" height="103" rx="6"/>
+        <text class="step-title" x="356" y="428">Detect and segment</text>
+        <text class="small" x="356" y="451">Find text and bubbles.</text>
+        <text class="small" x="356" y="471">Split regions into lines.</text>
+        <text class="code" x="356" y="494">engine::ink_lines</text>
+      </g>
+      <g id="recognition">
+        <rect class="step" x="604" y="404" width="244" height="103" rx="6"/>
+        <text class="step-title" x="617" y="428">Recognize and reconcile</text>
+        <text class="small" x="617" y="451">Read words with OCR.</text>
+        <text class="small" x="617" y="471">Resolve uncertain glyphs.</text>
+        <text class="code" x="617" y="494">inference, reconcile</text>
+      </g>
+      <g id="analysis-record">
+        <rect class="step" x="865" y="404" width="244" height="103" rx="6"/>
+        <text class="step-title" x="878" y="428">Build the page record</text>
+        <text class="small" x="878" y="451">Fit regions and masks.</text>
+        <text class="small" x="878" y="471">Save OCR data and issues.</text>
+        <text class="code" x="878" y="494">camel::geometry, store</text>
+      </g>
+      <path class="flow" d="M326 456h16"/>
+      <path class="flow" d="M587 456h16"/>
+      <path class="flow" d="M848 456h16"/>
+    </g>
+
+    <g id="translation">
+      <rect class="lane" x="64" y="539" width="1064" height="167" rx="8"/>
+      <text class="label blue" x="82" y="569">Scene translation</text>
+      <text class="code" x="1110" y="568" text-anchor="end">workflows/translate/</text>
+      <g id="scene-plan">
+        <rect class="step" x="82" y="585" width="244" height="103" rx="6"/>
+        <text class="step-title" x="95" y="609">Load the scene plan</text>
+        <text class="small" x="95" y="632">Group pages into scenes.</text>
+        <text class="small" x="95" y="652">Check the stored plan.</text>
+        <text class="code" x="95" y="675">scene_planning</text>
+      </g>
+      <g id="request-context">
+        <rect class="step" x="343" y="585" width="244" height="103" rx="6"/>
+        <text class="step-title" x="356" y="609">Build request context</text>
+        <text class="small" x="356" y="632">Collect dialogue and terms.</text>
+        <text class="small" x="356" y="652">Attach optional page images.</text>
+        <text class="code" x="356" y="675">dialogue_context</text>
+      </g>
+      <g id="model-request">
+        <rect class="step" x="604" y="585" width="244" height="103" rx="6"/>
+        <text class="step-title" x="617" y="609">Request and validate</text>
+        <text class="small" x="617" y="632">Send a model request.</text>
+        <text class="small" x="617" y="652">Validate the reply.</text>
+        <text class="code" x="617" y="675">remote, translation</text>
+      </g>
+      <g id="apply-translation">
+        <rect class="step" x="865" y="585" width="244" height="103" rx="6"/>
+        <text class="step-title" x="878" y="609">Update page records</text>
+        <text class="small" x="878" y="632">Apply text by region.</text>
+        <text class="small" x="878" y="652">Save page state and terms.</text>
+        <text class="code" x="878" y="675">record_updates</text>
+      </g>
+      <path class="flow" d="M326 637h16"/>
+      <path class="flow" d="M587 637h16"/>
+      <path class="flow" d="M848 637h16"/>
+    </g>
+
+    <g id="review">
+      <rect class="lane" x="64" y="720" width="1064" height="167" rx="8"/>
+      <text class="label blue" x="82" y="750">Review, edit and preview</text>
+      <text class="code" x="1110" y="749" text-anchor="end">camel-project + camel-web</text>
+      <g id="model-audit">
+        <rect class="step" x="82" y="766" width="244" height="103" rx="6"/>
+        <text class="step-title" x="95" y="790">Model-assisted audit</text>
+        <text class="small" x="95" y="813">Use the configured model to</text>
+        <text class="small" x="95" y="833">flag translation issues.</text>
+        <text class="code" x="95" y="856">workflows::audit</text>
+      </g>
+      <g id="local-checks">
+        <rect class="step" x="343" y="766" width="244" height="103" rx="6"/>
+        <text class="step-title" x="356" y="790">Local checks</text>
+        <text class="small" x="356" y="813">Report glossary conflicts</text>
+        <text class="small" x="356" y="833">and detect layout failures.</text>
+        <text class="code" x="356" y="856">terms, check_layout</text>
+      </g>
+      <g id="page-edits">
+        <rect class="step" x="604" y="766" width="244" height="103" rx="6"/>
+        <text class="step-title" x="617" y="790">Apply page edits</text>
+        <text class="small" x="617" y="813">Correct text, regions, masks</text>
+        <text class="small" x="617" y="833">and typesetting options.</text>
+        <text class="code" x="617" y="856">edit, workbench</text>
+      </g>
+      <g id="page-preview">
+        <rect class="step" x="865" y="766" width="244" height="103" rx="6"/>
+        <text class="step-title" x="878" y="790">Refresh the preview</text>
+        <text class="small" x="878" y="813">Update the erased and</text>
+        <text class="small" x="878" y="833">typeset views in the browser.</text>
+        <text class="code" x="878" y="856">preview, render</text>
+      </g>
+      <path class="flow" d="M848 818h16"/>
+    </g>
+
+    <g id="export">
+      <rect class="lane" x="64" y="901" width="1064" height="167" rx="8"/>
+      <text class="label blue" x="82" y="931">Render and export</text>
+      <text class="code" x="1110" y="930" text-anchor="end">workflows/export.rs</text>
+      <g id="export-input">
+        <rect class="step" x="82" y="947" width="244" height="103" rx="6"/>
+        <text class="step-title" x="95" y="971">Load page and record</text>
+        <text class="small" x="95" y="994">Read the record and original.</text>
+        <text class="small" x="95" y="1014">Verify the source page.</text>
+        <text class="code" x="95" y="1037">source, store</text>
+      </g>
+      <g id="render-plan">
+        <rect class="step" x="343" y="947" width="244" height="103" rx="6"/>
+        <text class="step-title" x="356" y="971">Plan what to preserve</text>
+        <text class="small" x="356" y="994">Select translatable regions.</text>
+        <text class="small" x="356" y="1014">Retain original art as needed.</text>
+        <text class="code" x="356" y="1037">render::plan_page</text>
+      </g>
+      <g id="render-page">
+        <rect class="step" x="604" y="947" width="244" height="103" rx="6"/>
+        <text class="step-title" x="617" y="971">Erase and typeset</text>
+        <text class="small" x="617" y="994">Reconstruct the paper.</text>
+        <text class="small" x="617" y="1014">Place glyphs in the region.</text>
+        <text class="code" x="617" y="1037">camel::{erasure, layout}</text>
+      </g>
+      <g id="export-sink">
+        <rect class="step" x="865" y="947" width="244" height="103" rx="6"/>
+        <text class="step-title" x="878" y="971">Encode and publish</text>
+        <text class="small" x="878" y="994">Emit PNGs to a folder or</text>
+        <text class="small" x="878" y="1014">stream a CBZ archive.</text>
+        <text class="code" x="878" y="1037">ExportSink</text>
+      </g>
+      <path class="flow" d="M326 999h16"/>
+      <path class="flow" d="M587 999h16"/>
+      <path class="flow" d="M848 999h16"/>
+    </g>
+
+    <g id="project-records">
+      <rect class="local-data" x="1150" y="358" width="226" height="167" rx="8"/>
+      <text class="label teal" x="1166" y="388">Project records</text>
+      <text class="code" x="1166" y="410">index.json</text>
+      <text class="code" x="1166" y="430">source.json</text>
+      <text class="code" x="1166" y="450">00001.json, …</text>
+      <text class="code" x="1166" y="470">translation-plan.json</text>
+      <text class="small" x="1166" y="495">Disk or browser storage</text>
+      <text class="code" x="1166" y="514">scene_store, store</text>
+      <path class="data-flow" d="M1109 456h40"/>
+      <path class="data-flow" d="M1109 638h29V503h11"/>
+    </g>
+    <g id="host-io">
+      <rect class="surface" x="1150" y="539" width="226" height="167" rx="8"/>
+      <text class="label" x="1166" y="569">Host I/O</text>
+      <text class="code" x="1166" y="595">camel_project::host</text>
+      <text class="small" x="1166" y="622">Read and write files.</text>
+      <text class="small" x="1166" y="646">Make HTTP requests.</text>
+      <text class="small" x="1166" y="670">Progress and cancellation.</text>
+    </g>
+    <g id="local-assets">
+      <rect class="surface" x="1150" y="720" width="226" height="167" rx="8"/>
+      <text class="label" x="1166" y="750">Local inputs</text>
+      <text class="small" x="1166" y="780">Comic: archive or images</text>
+      <text class="small" x="1166" y="807">Analysis: ONNX models</text>
+      <text class="small" x="1166" y="834">Preview and export: font</text>
+      <text class="small" x="1166" y="861">Opened by each host</text>
+    </g>
+    <g id="rendered-output">
+      <rect class="local-data" x="1150" y="901" width="226" height="167" rx="8"/>
+      <text class="label teal" x="1166" y="931">Rendered output</text>
+      <text class="small" x="1166" y="963">PNG pages or single CBZ</text>
+      <text class="small" x="1166" y="988">Local files or download</text>
+      <text class="small" x="1166" y="1013">Optional render report</text>
+      <path class="data-flow" d="M1109 999h40"/>
+    </g>
+  </g>
+
+  <g id="shared-rendering">
+    <rect class="surface" x="44" y="1131" width="689" height="96" rx="8"/>
+    <text class="label" x="64" y="1161">Shared preview and export logic</text>
+    <text class="small" x="64" y="1188">render::plan_page selects regions for both preview and export.</text>
+    <text class="small" x="64" y="1210">In camel, erasure restores the paper, and layout places glyphs.</text>
+  </g>
+  <g id="configured-provider">
+    <rect class="external" x="755" y="1131" width="641" height="96" rx="8"/>
+    <text class="label amber" x="775" y="1161">Configured OpenAI-compatible API</text>
+    <text class="small" x="775" y="1188">Scene planning, translation and model-assisted audit use this API.</text>
+    <text class="small" x="775" y="1210">Requests can carry dialogue and optional page images.</text>
+    <path class="api-flow" d="M1377 623h37v557h-17"/>
+  </g>
+
+  <g id="workspace-dependency-dag">
+    <rect class="surface" x="44" y="1250" width="1352" height="85" rx="8"/>
+    <text class="label" x="64" y="1280">Rust crate dependencies</text>
+    <text class="small" x="64" y="1305">Caller → dependencies</text>
+    <path class="rule" d="M321 1262v60m541-60v60"/>
+    <text class="code" x="340" y="1276">camel-cli → camel-project, camel-vision, camel</text>
+    <text class="code" x="340" y="1296">camel-web → camel-project, camel</text>
+    <text class="code" x="340" y="1316">camel-web → camel-vision (wasm32)</text>
+    <text class="code" x="882" y="1276">camel-project → camel-vision, camel</text>
+    <text class="code" x="882" y="1296">camel-vision → camel</text>
+    <text class="code" x="882" y="1316">camel → no workspace dependencies</text>
+  </g>
+</svg>

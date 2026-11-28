@@ -118,6 +118,16 @@ test("an unfinished new-region draft is restored when returning to its page", as
   assert.equal(await flushForSnapshot(), true);
 });
 
+test("dismissing a new-region draft drops it from both the page and the project", async () => {
+  setDraft({ bounds: { x: 1, y: 2, width: 10, height: 20 }, source: "draft", translation: "" });
+  assert.equal(await selectRegion(null), true);
+  assert.equal(draft.value, null);
+  assert.equal(await flushForSnapshot(), true);
+  await openPage(1);
+  await openPage(0);
+  assert.equal(draft.value, null);
+});
+
 test("a report suggestion does not overwrite an edit queued ahead of it", async () => {
   const preceding = submit([edit]);
   const suggestion = applySuggestion(7, "original source", "old translation", "suggested translation");

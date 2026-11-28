@@ -1,5 +1,7 @@
 //! Validated, source-based erasure plans. Pixel patches remain in memory only.
-use crate::{BackgroundModel, BackgroundRepair, Bubble, Rect, Span, inpaint};
+use crate::{
+    BackgroundModel, BackgroundRepair, Bubble, Rect, Span, coordinates::valid_domain, inpaint,
+};
 use image::{Rgb, RgbImage, Rgba, RgbaImage};
 
 /// Failure to validate or apply an erasure plan.
@@ -78,20 +80,10 @@ impl PreparedErase {
     /// Transparent pixels leave the source visible.
     #[must_use]
     pub fn layer(&self) -> Option<EraseLayer> {
-        let first = self.spans.first()?;
-        let left = self.spans.iter().map(|s| s.start).min()?;
-        let right = self.spans.iter().map(|s| s.end).max()?;
-        let top = first.y;
-        let bottom = self.spans.last()?.y + 1;
-        let bounds = Rect {
-            x: left,
-            y: top,
-            width: right - left,
-            height: bottom - top,
-        };
+        let bounds = crate::spans::span_bounds(&self.spans)?;
         let mut image = RgbaImage::new(bounds.width, bounds.height);
         self.for_each_pixel(|x, y, [r, g, b]| {
-            image.put_pixel(x - left, y - top, Rgba([r, g, b, 255]));
+            image.put_pixel(x - bounds.x, y - bounds.y, Rgba([r, g, b, 255]));
         });
         Some(EraseLayer { bounds, image })
     }
@@ -121,19 +113,7 @@ pub fn prepare_erase(source: &RgbImage, bubble: &Bubble) -> Result<PreparedErase
             "linear model and local repair are mutually exclusive",
         ));
     }
-    let mut spans = bubble.erase.clone();
-    spans.sort_unstable_by_key(|s| (s.y, s.start));
-    let mut count = 0;
-    for i in 0..spans.len() {
-        let span = spans[i];
-        if count > 0 && spans[count - 1].y == span.y && spans[count - 1].end >= span.start {
-            spans[count - 1].end = spans[count - 1].end.max(span.end);
-        } else {
-            spans[count] = span;
-            count += 1;
-        }
-    }
-    spans.truncate(count);
+    let spans = crate::spans::sort_and_merge_spans(bubble.erase.clone());
     let fill = if let Some(
         BackgroundRepair::HarmonicV1 {
             domain,
@@ -184,19 +164,6 @@ pub fn prepare_erase(source: &RgbImage, bubble: &Bubble) -> Result<PreparedErase
     })
 }
 
-pub(crate) fn valid_domain(domain: Rect, dimensions: (u32, u32)) -> bool {
-    domain.width > 0
-        && domain.height > 0
-        && domain
-            .x
-            .checked_add(domain.width)
-            .is_some_and(|v| v <= dimensions.0)
-        && domain
-            .y
-            .checked_add(domain.height)
-            .is_some_and(|v| v <= dimensions.1)
-}
-
 /// Prepares all regions from the same immutable source before applying any plan.
 ///
 /// Conflicting masks involving a local repair are rejected; existing flat/linear
@@ -218,7 +185,7 @@ pub fn prepare_erasures<'a>(
     for (index, bubble) in bubbles.iter().enumerate() {
         for (other_index, other) in bubbles[..index].iter().enumerate() {
             if (bubble.background_repair.is_some() || other.background_repair.is_some())
-                && overlaps(&plans[index].spans, &plans[other_index].spans)
+                && crate::spans::overlaps(&plans[index].spans, &plans[other_index].spans)
             {
                 return Err(EraseError::Invalid(
                     "overlapping masks include a local paper repair".into(),
@@ -227,22 +194,6 @@ pub fn prepare_erasures<'a>(
         }
     }
     Ok(plans)
-}
-
-/// Both inputs must be sorted scanline runs, as produced by geometry/repair.
-pub(crate) fn overlaps(a: &[Span], b: &[Span]) -> bool {
-    let (mut i, mut j) = (0, 0);
-    while i < a.len() && j < b.len() {
-        let (left, right) = (a[i], b[j]);
-        if left.y < right.y || left.y == right.y && left.end <= right.start {
-            i += 1;
-        } else if right.y < left.y || left.y == right.y && right.end <= left.start {
-            j += 1;
-        } else {
-            return true;
-        }
-    }
-    false
 }
 
 /// Prepares and applies a single region's erasure in place.

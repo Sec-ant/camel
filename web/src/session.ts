@@ -12,7 +12,7 @@ import type {
   Preview,
   Project,
 } from "./model.ts";
-import { type RecordSummary, referenceIndex } from "./protocol.ts";
+import { type RecordSummary, referenceIndex } from "./preview-protocol.ts";
 import {
   type ComicFiles,
   type FontData,

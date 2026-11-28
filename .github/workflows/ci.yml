@@ -1,0 +1,39 @@
+name: Verify pull request
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: extractions/setup-just@v3
+      - name: Check Rust
+        run: just check
+      - name: Build CLI distribution
+        run: just dist
+      - name: Install WebAssembly tools
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.129 --locked
+          sudo apt-get update
+          sudo apt-get install -y binaryen
+      - name: Build and test workbench
+        run: just web

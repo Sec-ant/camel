@@ -1,3 +1,4 @@
+import type { ModelFiles } from "./storage/models.ts";
 import { t } from "./i18n.ts";
 // New project: comic, output location, models and analyzer workers; runs the analysis in a
 // pool of workers (resumable) and opens the workbench when it completes.
@@ -6,7 +7,7 @@ import { useEffect, useState } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { ComicSelection } from "./comic-selection.ts";
 import { JobView } from "./JobView.tsx";
-import { Slot, type Check, comicName, errorMessage } from "./OpenScreen.tsx";
+import { Slot, type Check, comicName, errorMessage } from "./open-shared.tsx";
 import { currentJob, defaultWorkers, jobRunning, jobVersion, runAnalysis } from "./pipeline/jobs.ts";
 import { Session } from "./session.ts";
 import { start } from "./state.ts";
@@ -14,7 +15,6 @@ import {
   type BrowserProject,
   type ComicChoice,
   type FontData,
-  type ModelFiles,
   ProjectFiles,
   browserProject,
   browserProjects,

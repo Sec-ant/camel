@@ -1,6 +1,7 @@
 // Global keyboard shortcuts. Text fields keep their own keys (see CommitText).
 
 import { fitSelection, fitView, spaceHeld, view, zoomTo } from "./Canvas.tsx";
+import { reader } from "./reader.ts";
 import {
   type Tool,
   brushSize,
@@ -11,6 +12,7 @@ import {
   gestureActive,
   helpOpen,
   overlays,
+  project,
   redo,
   savePreferences,
   selectRegion,
@@ -61,12 +63,12 @@ function isControlKey(event: KeyboardEvent): boolean {
 }
 
 function onKeyDown(event: KeyboardEvent): void {
+  if (screen.value !== "main" || !project.value || reader.value) return;
   if (event.key === "Escape" && helpOpen.value) {
     helpOpen.value = false;
     return;
   }
-  // Workbench shortcuts do nothing on the Jobs and Settings screens.
-  if (isTextField(event.target) || isControlKey(event) || screen.value !== "main") return;
+  if (isTextField(event.target) || isControlKey(event)) return;
   const mod = event.metaKey || event.ctrlKey;
   const key = event.key.toLowerCase();
 

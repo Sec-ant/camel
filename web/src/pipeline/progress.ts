@@ -1,7 +1,7 @@
 // Progress of a running operation, aggregated from the events of one or more workers: per-page
 // states, counts, scene progress, problems with page links, and an ETA from recent throughput.
 
-import type { PipelineEvent } from "./protocol.ts";
+import type { PipelineEvent } from "./job-protocol.ts";
 
 export const PAGE_PENDING = 0;
 export const PAGE_RUNNING = 1;

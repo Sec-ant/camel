@@ -13,7 +13,10 @@ use crate::{
     BackgroundRepair, Bubble, Rect, Region, Span, TextBlock,
     geometry::{self, Candidate, EraseError},
     inpaint,
+    spans::{dilate_mask, raster_to_spans, sort_and_merge_spans},
 };
+
+pub use crate::spans::{overlaps, span_bounds, subtract};
 
 /// Reasons a manual mask edit is rejected. The bubble is left unchanged.
 #[derive(Debug, thiserror::Error)]
@@ -68,7 +71,7 @@ pub enum MaskError {
 ///
 /// Returns [`MaskError::OutsideImage`] for the first empty or out-of-bounds span.
 pub fn normalize_spans(
-    mut spans: Vec<Span>,
+    spans: Vec<Span>,
     (width, height): (u32, u32),
 ) -> Result<Vec<Span>, MaskError> {
     if let Some(&span) = spans
@@ -81,17 +84,7 @@ pub fn normalize_spans(
             height,
         });
     }
-    spans.sort_unstable_by_key(|span| (span.y, span.start));
-    let mut merged: Vec<Span> = Vec::with_capacity(spans.len());
-    for span in spans {
-        match merged.last_mut() {
-            Some(last) if last.y == span.y && last.end >= span.start => {
-                last.end = last.end.max(span.end);
-            }
-            _ => merged.push(span),
-        }
-    }
-    Ok(merged)
+    Ok(sort_and_merge_spans(spans))
 }
 
 /// Replaces a bubble's erase mask and refits its paper fill to the new mask.
@@ -184,54 +177,6 @@ pub fn set_flat_fill(bubble: &mut Bubble, color: [u8; 3]) {
     bubble.background_model = None;
     bubble.background_repair = None;
     bubble.background_issue = None;
-}
-
-/// Smallest rectangle containing every span, or `None` for an empty mask.
-#[must_use]
-pub fn span_bounds(spans: &[Span]) -> Option<Rect> {
-    let left = spans.iter().map(|span| span.start).min()?;
-    let right = spans.iter().map(|span| span.end).max()?;
-    let top = spans.iter().map(|span| span.y).min()?;
-    let bottom = spans.iter().map(|span| span.y).max()? + 1;
-    Some(Rect {
-        x: left,
-        y: top,
-        width: right - left,
-        height: bottom - top,
-    })
-}
-
-/// Removes every pixel covered by `blocked` from `spans`.
-#[must_use]
-pub fn subtract(spans: &[Span], blocked: &[Span]) -> Vec<Span> {
-    let mut out = Vec::with_capacity(spans.len());
-    for span in spans {
-        let mut pieces = vec![(span.start, span.end)];
-        for block in blocked.iter().filter(|block| block.y == span.y) {
-            pieces = pieces
-                .into_iter()
-                .flat_map(|(start, end)| {
-                    [(start, end.min(block.start)), (start.max(block.end), end)]
-                })
-                .filter(|(start, end)| start < end)
-                .collect();
-        }
-        out.extend(pieces.into_iter().map(|(start, end)| Span {
-            y: span.y,
-            start,
-            end,
-        }));
-    }
-    out
-}
-
-/// True when two masks share at least one pixel.
-#[must_use]
-pub fn overlaps(a: &[Span], b: &[Span]) -> bool {
-    a.iter().any(|left| {
-        b.iter()
-            .any(|right| left.y == right.y && left.start < right.end && right.start < left.end)
-    })
 }
 
 /// Reasons [`fit_block`] could not derive usable geometry for a new block.
@@ -400,40 +345,7 @@ pub fn rectangle_bubble(image: &RgbImage, rect: Rect) -> Option<Bubble> {
                 .any(|(&value, fill)| value.abs_diff(fill) > INK_DISTANCE);
         }
     }
-    let mut erase = ink.clone();
-    for y in 0..height {
-        for x in 0..width {
-            if ink[y * width + x] {
-                for ny in y.saturating_sub(1)..(y + 2).min(height) {
-                    for nx in x.saturating_sub(1)..(x + 2).min(width) {
-                        erase[ny * width + nx] = true;
-                    }
-                }
-            }
-        }
-    }
-    let spans = |mask: &[bool]| -> Vec<Span> {
-        let mut spans = Vec::new();
-        for y in 0..height {
-            let mut x = 0;
-            while x < width {
-                if mask[y * width + x] {
-                    let start = x;
-                    while x < width && mask[y * width + x] {
-                        x += 1;
-                    }
-                    spans.push(Span {
-                        y: bounds.y + y as u32,
-                        start: bounds.x + start as u32,
-                        end: bounds.x + x as u32,
-                    });
-                } else {
-                    x += 1;
-                }
-            }
-        }
-        spans
-    };
+    let erase = dilate_mask(&ink, width, height, 1);
     Some(Bubble {
         bounds,
         interior: (bounds.y..bottom)
@@ -443,206 +355,11 @@ pub fn rectangle_bubble(image: &RgbImage, rect: Rect) -> Option<Bubble> {
                 end: right,
             })
             .collect(),
-        glyphs: spans(&ink),
-        erase: spans(&erase),
+        glyphs: raster_to_spans(&ink, bounds),
+        erase: raster_to_spans(&erase, bounds),
         background,
         background_model: None,
         background_repair: None,
         background_issue: None,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use image::Rgb;
-
-    use super::*;
-    use crate::BackgroundModel;
-
-    fn span(y: u32, start: u32, end: u32) -> Span {
-        Span { y, start, end }
-    }
-
-    fn bubble() -> Bubble {
-        Bubble {
-            bounds: Rect {
-                x: 10,
-                y: 10,
-                width: 40,
-                height: 30,
-            },
-            interior: (10..40).map(|y| span(y, 10, 50)).collect(),
-            glyphs: vec![span(20, 20, 30)],
-            erase: vec![span(20, 20, 30)],
-            background: [255; 3],
-            background_model: None,
-            background_repair: None,
-            background_issue: None,
-        }
-    }
-
-    #[test]
-    fn spans_are_sorted_merged_and_bounded() {
-        let spans = vec![span(3, 5, 8), span(1, 4, 6), span(3, 1, 5), span(3, 9, 10)];
-        assert_eq!(
-            normalize_spans(spans, (20, 10)).unwrap(),
-            [span(1, 4, 6), span(3, 1, 8), span(3, 9, 10)]
-        );
-        for invalid in [span(0, 4, 4), span(0, 5, 21), span(10, 0, 1)] {
-            assert!(matches!(
-                normalize_spans(vec![invalid], (20, 10)),
-                Err(MaskError::OutsideImage { .. })
-            ));
-        }
-    }
-
-    #[test]
-    fn linear_fill_rejects_mask_outside_its_domain() {
-        let source = RgbImage::from_pixel(80, 60, Rgb([200; 3]));
-        let mut bubble = bubble();
-        bubble.background_model = Some(BackgroundModel {
-            domain: Rect {
-                x: 10,
-                y: 10,
-                width: 40,
-                height: 30,
-            },
-            coefficients: [[200.0, 0.0, 0.0]; 3],
-        });
-        let before = bubble.erase.clone();
-        assert!(matches!(
-            set_erase(&source, &mut bubble, vec![span(20, 5, 15)]),
-            Err(MaskError::OutsideModel { .. })
-        ));
-        assert_eq!(bubble.erase, before);
-        set_erase(&source, &mut bubble, vec![span(21, 12, 18)]).unwrap();
-        assert_eq!(bubble.erase, [span(21, 12, 18)]);
-    }
-
-    #[test]
-    fn harmonic_repair_accepts_the_edited_mask() {
-        let source = RgbImage::from_fn(80, 60, |x, y| Rgb([(60 + x + y) as u8, 190, 220]));
-        let domain = Rect {
-            x: 10,
-            y: 10,
-            width: 40,
-            height: 30,
-        };
-        let mut bubble = bubble();
-        bubble.background_repair = Some(BackgroundRepair::HarmonicV1 {
-            domain,
-            boundary_fingerprint: String::new(),
-        });
-        set_erase(
-            &source,
-            &mut bubble,
-            vec![span(20, 20, 26), span(21, 20, 26)],
-        )
-        .unwrap();
-        geometry::prepare_erase(&source, &bubble).unwrap();
-        assert!(matches!(
-            set_erase(&source, &mut bubble, vec![span(20, 5, 26)]),
-            Err(MaskError::OutsideRepair(_))
-        ));
-    }
-
-    #[test]
-    fn unresolved_background_rejects_erasing_until_flat_fill() {
-        let source = RgbImage::from_pixel(80, 60, Rgb([200; 3]));
-        let mut bubble = bubble();
-        bubble.erase.clear();
-        bubble.background_issue = Some("unsafe".into());
-        assert!(matches!(
-            set_erase(&source, &mut bubble, vec![span(20, 20, 30)]),
-            Err(MaskError::UnresolvedBackground)
-        ));
-        set_flat_fill(&mut bubble, [10, 20, 30]);
-        set_erase(&source, &mut bubble, vec![span(20, 20, 30)]).unwrap();
-        assert_eq!(bubble.background, [10, 20, 30]);
-        assert!(bubble.background_issue.is_none());
-    }
-
-    #[test]
-    fn manual_erase_becomes_glyph_evidence_only_when_none_was_detected() {
-        let source = RgbImage::from_pixel(80, 60, Rgb([255; 3]));
-        let mut detected = bubble();
-        set_erase(&source, &mut detected, vec![span(22, 20, 30)]).unwrap();
-        assert_eq!(detected.glyphs, [span(20, 20, 30)]);
-        let mut manual = bubble();
-        manual.glyphs.clear();
-        set_erase(&source, &mut manual, vec![span(22, 20, 30)]).unwrap();
-        assert_eq!(manual.glyphs, [span(22, 20, 30)]);
-    }
-
-    #[test]
-    fn interior_edit_grows_bounds_to_contain_the_area() {
-        let mut bubble = bubble();
-        set_interior(&mut bubble, vec![span(45, 5, 20)], (80, 60)).unwrap();
-        assert_eq!(
-            bubble.bounds,
-            Rect {
-                x: 5,
-                y: 10,
-                width: 45,
-                height: 36
-            }
-        );
-        assert!(matches!(
-            set_interior(&mut bubble, Vec::new(), (80, 60)),
-            Err(MaskError::EmptyInterior)
-        ));
-    }
-
-    #[test]
-    fn rectangle_bubble_samples_border_median_and_clips() {
-        let mut image = RgbImage::from_pixel(30, 20, Rgb([240, 230, 220]));
-        image.put_pixel(20, 10, Rgb([0, 0, 0]));
-        let bubble = rectangle_bubble(
-            &image,
-            Rect {
-                x: 20,
-                y: 10,
-                width: 20,
-                height: 20,
-            },
-        )
-        .unwrap();
-        assert_eq!(bubble.background, [240, 230, 220]);
-        assert_eq!(
-            bubble.bounds,
-            Rect {
-                x: 20,
-                y: 10,
-                width: 10,
-                height: 10
-            }
-        );
-        assert_eq!(bubble.interior.len(), 10);
-        // The one dark pixel is the glyph; the erase mask also covers its neighbours.
-        assert_eq!(bubble.glyphs, vec![span(10, 20, 21)]);
-        assert_eq!(bubble.erase, vec![span(10, 20, 22), span(11, 20, 22)]);
-        assert!(
-            rectangle_bubble(
-                &image,
-                Rect {
-                    x: 30,
-                    y: 0,
-                    width: 5,
-                    height: 5
-                }
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn subtract_removes_blocked_pixels() {
-        assert_eq!(
-            subtract(
-                &[span(1, 0, 10), span(2, 0, 4)],
-                &[span(1, 3, 5), span(1, 8, 12)]
-            ),
-            [span(1, 0, 3), span(1, 5, 8), span(2, 0, 4)]
-        );
-    }
 }

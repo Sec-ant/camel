@@ -2,7 +2,13 @@
 // handles and recent projects (Chromium), the remembered font, service settings and API key,
 // and the snapshot-tier write overlay. Usable from the main thread and from workers.
 
-import type { KeyValue } from "./store.ts";
+/** Asynchronous key-value access for model metadata and project overlays. */
+export interface KeyValue {
+  get<T>(key: string): Promise<T | undefined>;
+  set(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<void>;
+  keys(prefix: string): Promise<string[]>;
+}
 
 const DATABASE = "camel-workbench";
 const STORE = "kv";

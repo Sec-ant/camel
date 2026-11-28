@@ -2,7 +2,7 @@ import { t } from "./i18n.ts";
 // Page canvas: header with view controls, tool strip, the page image + preview patches in a
 // transformed stage, overlays on a screen-space canvas, and a status bar.
 
-import { batch, signal, useSignalEffect } from "@preact/signals";
+import { batch, signal, useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { Region } from "./model.ts";
 import { stampSegment } from "./brush.ts";
@@ -69,16 +69,16 @@ const viewportSize = signal<Size>({ width: 0, height: 0 });
 export const spaceHeld = signal(false);
 const cursor = signal<{ x: number; y: number } | null>(null);
 const dragRect = signal<Rect | null>(null);
-const imageLoaded = signal<number | null>(null);
+const imageLoaded = signal<string | null>(null);
 
 let imageElement: HTMLImageElement | null = null;
-let pixelCache: { index: number; pixels: Pixels } | null = null;
+let pixelCache: { url: string; pixels: Pixels } | null = null;
 
 /** Decoded pixels of the current page image (lazily, for the eyedropper and sampling). */
 export function pagePixels(): Pixels | null {
-  const index = pageIndex.value;
-  if (pixelCache?.index === index) return pixelCache.pixels;
-  if (!imageElement || imageLoaded.value !== index) return null;
+  const image = pageImage.value;
+  if (!image?.url || image.index !== pageIndex.value || imageLoaded.value !== image.url || !imageElement) return null;
+  if (pixelCache?.url === image.url) return pixelCache.pixels;
   const canvas = document.createElement("canvas");
   canvas.width = imageElement.naturalWidth;
   canvas.height = imageElement.naturalHeight;
@@ -86,7 +86,7 @@ export function pagePixels(): Pixels | null {
   if (!context) return null;
   context.drawImage(imageElement, 0, 0);
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-  pixelCache = { index, pixels };
+  pixelCache = { url: image.url, pixels };
   return pixels;
 }
 
@@ -190,9 +190,22 @@ export function Canvas() {
   const frame = useRef(0);
   const fitted = useRef<number | null>(null);
   const zoomedForCandidate = useRef(false);
+  const overlayColors = useSignal({ ink: "#000", paper: "#fff" });
 
   const page = doc.value;
   const index = pageIndex.value;
+
+  useEffect(() => {
+    const canvas = canvasRef.current!;
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    const updateColors = (): void => {
+      const styles = getComputedStyle(canvas);
+      overlayColors.value = { ink: styles.getPropertyValue("--ink"), paper: styles.getPropertyValue("--paper") };
+    };
+    updateColors();
+    scheme.addEventListener("change", updateColors);
+    return () => scheme.removeEventListener("change", updateColors);
+  }, []);
 
   // Viewport size, and re-fit on resize unless the user chose a free zoom.
   useEffect(() => {
@@ -265,6 +278,7 @@ export function Canvas() {
       cursor: cursor.value,
       brush: brushSize.value,
       hidden: comparing.value,
+      colors: overlayColors.value,
     };
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
@@ -282,7 +296,6 @@ export function Canvas() {
         context.clearRect(0, 0, width, height);
         return;
       }
-      const styles = getComputedStyle(canvas);
       drawOverlay(context, {
         doc: scene.doc,
         view: scene.view,
@@ -297,8 +310,7 @@ export function Canvas() {
         draft: scene.draft,
         cursor: scene.cursor,
         brushDiameter: scene.brush,
-        ink: styles.getPropertyValue("--ink"),
-        paper: styles.getPropertyValue("--paper"),
+        ...scene.colors,
       });
     });
   });
@@ -335,6 +347,9 @@ export function Canvas() {
     stroke.lastX = x;
     stroke.lastY = y;
     stroke.dirty = unionRect(stroke.dirty, touched);
+  };
+
+  const showStroke = (stroke: Extract<Gesture, { kind: "stroke" }>): void => {
     const spans = bitmapToSpans(stroke.bitmap, stroke.dirty);
     setOverride(stroke.region, { ...overrides.value.get(stroke.region), [stroke.layer]: spans });
   };
@@ -383,6 +398,7 @@ export function Canvas() {
       gesture.current = stroke;
       gestureActive.value = true;
       stamp(stroke, px, py);
+      showStroke(stroke);
     } else if (active === "rect") {
       gesture.current = { kind: "rect", x: px, y: py };
       gestureActive.value = true;
@@ -408,11 +424,13 @@ export function Canvas() {
     if (current.kind === "stroke") {
       // Coalesced events keep fast strokes smooth on high-rate pointers.
       const events = event.getCoalescedEvents?.() ?? [];
+      const bounds = viewportRef.current!.getBoundingClientRect();
+      const transform = view.value;
       for (const sample of events.length ? events : [event]) {
-        const [cx, cy] = localPoint(sample);
-        const [qx, qy] = toPage(view.value, cx, cy);
+        const [qx, qy] = toPage(transform, sample.clientX - bounds.left, sample.clientY - bounds.top);
         stamp(current, qx, qy);
       }
+      showStroke(current);
       return;
     }
     const [px, py] = toPage(view.value, sx, sy);
@@ -434,8 +452,7 @@ export function Canvas() {
     if (pointerId !== null && viewport?.hasPointerCapture(pointerId)) viewport.releasePointerCapture(pointerId);
     if (!current) return;
     if (current.kind === "stroke") {
-      const spans = bitmapToSpans(current.bitmap, current.dirty);
-      commitStroke(current.region, current.layer, cancelled ? null : spans);
+      commitStroke(current.region, current.layer, cancelled ? null : bitmapToSpans(current.bitmap, current.dirty));
     } else if (current.kind === "rect") {
       const bounds = dragRect.value;
       dragRect.value = null;
@@ -460,7 +477,7 @@ export function Canvas() {
   const result = preview.value;
   const activeTool = spaceHeld.value ? "pan" : tool.value;
   const image = pageImage.value?.index === index ? pageImage.value : null;
-  const imageState = imageLoaded.value === index ? "ready" : image?.error ? "error" : "loading";
+  const imageState = image?.url && imageLoaded.value === image.url ? "ready" : image?.error ? "error" : "loading";
 
   return (
     <section class="canvas" aria-label={t("Page canvas")}>
@@ -494,7 +511,7 @@ export function Canvas() {
                   height={page.height}
                   alt={`Page ${index + 1}, original`}
                   draggable={false}
-                  onLoad={() => (imageLoaded.value = index)}
+                  onLoad={() => (imageLoaded.value = image.url)}
                 />
               ) : (
                 <div class="page-image" data-state={image ? "missing" : "loading"} />

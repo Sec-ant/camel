@@ -3,7 +3,7 @@
 
 import { HostError, type ProjectStore } from "../storage/store.ts";
 import type { HttpRequest, HttpResponse, JsHost } from "../wasm/camel_web.js";
-import type { PipelineEvent } from "./protocol.ts";
+import type { PipelineEvent } from "./job-protocol.ts";
 
 /** Cancellation shared by every host of one run; aborts requests and wakes sleepers. */
 export class Cancellation {

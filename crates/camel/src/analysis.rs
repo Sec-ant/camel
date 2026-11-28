@@ -8,7 +8,7 @@
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
-use crate::{Page, Rect, TextBlock, geometry, panels};
+use crate::{Page, Rect, TextBlock, panels, spans};
 
 /// Coordinate convention used by persisted analysis geometry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,7 +202,7 @@ impl AnalysisMetadata {
                 corrected_source: None,
                 speaker: None,
                 semantic_source: None,
-                contours: geometry::contours(&region.bubble.interior),
+                contours: spans::contours(&region.bubble.interior),
             })
             .collect();
         Self {

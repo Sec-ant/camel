@@ -16,7 +16,7 @@ The sample shows *Invincible* translated into Simplified Chinese. Artwork belong
 ## Get started
 
 1. Open the [workbench](https://sec-ant.github.io/camel/) in a desktop browser. A two-page example project opens on your first visit.
-2. Choose **Open another project**, then select a comic archive, image, or image folder. The comic opens immediately and is saved in browser storage.
+2. In the **Project** menu, choose **Open another project**. Select **Import a comic**, then choose a comic archive, image, or image folder. The comic opens immediately and is saved in browser storage.
 3. Choose **Analyze and edit** to detect text and enter the workbench. Camel downloads the default models and font when needed; you can choose your own in advanced setup.
 4. In **Settings**, enter your API URL, model, API key, and target language. The API must allow cross-origin browser requests. Use **Jobs** to translate and export.
 
@@ -50,7 +50,7 @@ Image processing runs locally. Translation and model-assisted review send dialog
 
 ## Develop
 
-Requirements: Rust, Node.js, [just](https://github.com/casey/just), `wasm-bindgen-cli` matching `Cargo.toml`, and Binaryen's `wasm-opt`.
+You'll need Rust, Node.js 24 or newer, [just](https://github.com/casey/just), `wasm-bindgen-cli` matching `Cargo.toml`, and Binaryen's `wasm-opt`.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -60,6 +60,12 @@ just web      # build the workbench and run frontend tests
 just check    # Rust formatting, Clippy, tests, and docs
 ```
 
-The static build is written to `web/dist/`. GitHub Actions deploys it to GitHub Pages on pushes to `main`.
+The static build is written to `web/dist/`. Pull requests run Rust and workbench checks in GitHub Actions. Pushes to `main` deploy the workbench to GitHub Pages.
+
+## Architecture
+
+The CLI and browser workers share project workflows in `crates/camel-project/src/workflows/`. The diagram traces how those workflows use the OCR, translation, editing and rendering modules, and where they read or write data. Click the diagram to inspect the module names at full size.
+
+[![Camel workflow internals, data boundaries and crate dependencies](assets/architecture.svg)](assets/architecture.svg)
 
 The starter project contains two pages from [*Anda's Game*](https://archive.org/details/CoryDoctorowsFuturisticTalesOfTheHereAndNow), by Cory Doctorow, Dara Naraghi, Esteve Polls and collaborators, with Chinese translations. The sample is licensed for noncommercial use under [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/); its license is separate from the software. The default preview font is [LXGW WenKai](https://github.com/lxgw/LxgwWenKai), licensed under the SIL Open Font License.

@@ -1,6 +1,10 @@
 // Publish a detector/recognizer pair only after both files are stored.
-import type { KeyValue } from "./store.ts";
-import type { ModelFiles } from "./files.ts";
+import type { KeyValue } from "./idb.ts";
+
+export interface ModelFiles {
+  readonly detector: File;
+  readonly recognizer: File;
+}
 
 const CURRENT = "models.current";
 const NAMES = ["detector.onnx", "recognizer.onnx"] as const;

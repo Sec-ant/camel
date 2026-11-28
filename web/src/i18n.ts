@@ -17,13 +17,25 @@ function languageOf(value: string): Language {
   return "en";
 }
 
-export const language = signal<Language>(languageOf(localStorage.getItem(storageKey) ?? navigator.language));
+function initialLanguage(): Language {
+  try {
+    return languageOf(localStorage.getItem(storageKey) ?? navigator.language);
+  } catch {
+    return languageOf(navigator.language);
+  }
+}
+
+export const language = signal<Language>(initialLanguage());
 document.documentElement.lang = language.value;
 
 export function setLanguage(value: Language): void {
   language.value = value;
-  localStorage.setItem(storageKey, value);
   document.documentElement.lang = value;
+  try {
+    localStorage.setItem(storageKey, value);
+  } catch {
+    // A storage restriction only prevents saving the language for next time.
+  }
 }
 
 export function t(message: string): string {

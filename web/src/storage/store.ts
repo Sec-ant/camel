@@ -9,7 +9,7 @@
 // Revisions are opaque strings that change on every write; ReplaceIfRevision writes compare
 // them first (compare-and-swap). This module must not touch `window`: workers import it.
 
-import { idbKeyValue } from "./idb.ts";
+import { type KeyValue, idbKeyValue } from "./idb.ts";
 
 export type WriteMode =
   | { readonly kind: "create_new" }
@@ -237,14 +237,6 @@ export class DirectoryStore implements ProjectStore {
   discard(): Promise<void> {
     return Promise.resolve();
   }
-}
-
-/** The subset of the IndexedDB key-value store the overlay needs (a Map in tests). */
-export interface KeyValue {
-  get<T>(key: string): Promise<T | undefined>;
-  set(key: string, value: unknown): Promise<void>;
-  delete(key: string): Promise<void>;
-  keys(prefix: string): Promise<string[]>;
 }
 
 /** Fingerprint the uploaded project's root JSON files, independent of its folder name. */

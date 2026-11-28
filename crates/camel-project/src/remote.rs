@@ -2,7 +2,7 @@
 //! retries, fallback model, response cache and request metrics.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::BTreeMap,
     time::Duration,
 };
@@ -70,6 +70,53 @@ pub struct Service {
     pub api_key: Result<ApiKey, String>,
 }
 
+impl Service {
+    /// Rejects reserved `request_options` and `variables` keys that would
+    /// override protocol fields or built-in prompt variables.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Message`] naming the offending key.
+    pub fn validate(&self) -> Result<(), Error> {
+        Self::validate_options(&self.request_options, &self.variables)
+    }
+
+    /// Validates `request_options` and `variables` maps against reserved keys.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Message`] naming the offending key.
+    pub fn validate_options(
+        request_options: &BTreeMap<String, Value>,
+        variables: &BTreeMap<String, String>,
+    ) -> Result<(), Error> {
+        for key in request_options.keys() {
+            if ["model", "messages", "stream"].contains(&key.as_str()) {
+                return crate::error::fail(format!(
+                    "translation.request_options cannot override {key}"
+                ));
+            }
+        }
+        for key in variables.keys() {
+            if [
+                "target_language",
+                "style",
+                "terminology",
+                "context",
+                "visual",
+                "response_schema",
+            ]
+            .contains(&key.as_str())
+            {
+                return crate::error::fail(format!(
+                    "translation.variables cannot override built-in variable {key}"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Settings shared by every request of one operation.
 #[derive(Debug)]
 pub(crate) struct Client {
@@ -82,10 +129,12 @@ pub(crate) struct Client {
     variables: BTreeMap<String, String>,
     cache: bool,
     cache_content_filters: bool,
+    deferred: OnceCell<String>,
 }
 
 impl Client {
     pub(crate) fn new(service: &Service, cache: bool, prompt: Option<&str>) -> Result<Self, Error> {
+        service.validate()?;
         let key = service
             .api_key
             .as_ref()
@@ -111,6 +160,7 @@ impl Client {
             variables: service.variables.clone(),
             cache,
             cache_content_filters: false,
+            deferred: OnceCell::new(),
         })
     }
 
@@ -176,9 +226,10 @@ fn filter_marker(path: &str) -> String {
     format!("{}.filtered", path.strip_suffix(".json").unwrap_or(path))
 }
 
-#[derive(PartialEq, Eq)]
 enum FailureClass {
-    Other,
+    Fatal,
+    Transient,
+    Deferred,
     ContentFilter,
     Cancelled,
 }
@@ -198,7 +249,7 @@ impl Failure {
             retryable: false,
             retry_after: None,
             fallback: false,
-            class: FailureClass::Other,
+            class: FailureClass::Fatal,
         }
     }
 
@@ -217,27 +268,30 @@ impl Failure {
                 retryable: true,
                 retry_after: None,
                 fallback: true,
-                class: FailureClass::Other,
+                class: FailureClass::Transient,
             },
             other => Self::fatal(other.to_string()),
         }
     }
 
     fn status(status: u16, retry_after: Option<&str>) -> Self {
-        let delay = retry_after.and_then(|value| value.parse::<u64>().ok());
-        // A long or date-form server wait ends this run instead of retrying
-        // earlier than requested. Completed pages remain resumable.
+        let delay = retry_after.and_then(|value| value.trim().parse::<u64>().ok());
+        // A long or date-form server wait defers further requests in this run.
         let can_wait = retry_after.is_none() || delay.is_some_and(|seconds| seconds <= 30);
-        let transient = matches!(status, 408 | 429 | 500 | 502 | 503 | 504) && can_wait;
+        let transient = matches!(status, 408 | 429 | 500 | 502 | 503 | 504);
         Self {
             message: match retry_after {
                 Some(value) => format!("HTTP {status}; Retry-After: {value}"),
                 None => format!("HTTP {status}"),
             },
-            retryable: transient,
+            retryable: transient && can_wait,
             retry_after: delay.map(Duration::from_secs),
-            fallback: transient,
-            class: FailureClass::Other,
+            fallback: transient && can_wait,
+            class: match (transient, can_wait) {
+                (false, _) => FailureClass::Fatal,
+                (true, true) => FailureClass::Transient,
+                (true, false) => FailureClass::Deferred,
+            },
         }
     }
 }
@@ -270,7 +324,9 @@ impl<'a, H: Host> Remote<'a, H> {
     }
 
     fn stopped(&self) -> bool {
-        self.stop.is_some_and(Cell::get) || self.host.cancelled()
+        self.stop.is_some_and(Cell::get)
+            || self.host.cancelled()
+            || self.client.deferred.get().is_some()
     }
 
     async fn wait_for_retry(&self, wait: Duration) -> bool {
@@ -338,6 +394,9 @@ impl<'a, H: Host> Remote<'a, H> {
         self.pending.borrow_mut().take();
         self.cached_response.borrow_mut().take();
         let client = self.client;
+        if let Some(reason) = client.deferred.get() {
+            return Err(TranslationError::DeferredService(reason.clone()));
+        }
         let primary = self
             .request_with_retries(&client.model, system, content)
             .await;
@@ -378,14 +437,21 @@ impl<'a, H: Host> Remote<'a, H> {
         };
         let response = result.map_err(|error| {
             let message = format!("{model}: {}", error.message);
-            if error.class == FailureClass::Cancelled {
-                TranslationError::Cancelled
-            } else if error.class == FailureClass::ContentFilter {
-                TranslationError::ContentFilter(message)
-            } else if error.retryable {
-                TranslationError::TransientService(message)
-            } else {
-                TranslationError::Service(message)
+            match error.class {
+                FailureClass::Cancelled => TranslationError::Cancelled,
+                FailureClass::ContentFilter => TranslationError::ContentFilter(message),
+                FailureClass::Deferred => TranslationError::DeferredService(
+                    client
+                        .deferred
+                        .get()
+                        .expect("recorded service wait")
+                        .clone(),
+                ),
+                FailureClass::Transient => match client.deferred.get() {
+                    Some(reason) => TranslationError::DeferredService(reason.clone()),
+                    None => TranslationError::TransientService(message),
+                },
+                FailureClass::Fatal => TranslationError::Service(message),
             }
         })?;
         *self.model_used.borrow_mut() = model.into();
@@ -497,6 +563,13 @@ impl<'a, H: Host> Remote<'a, H> {
             *self.cached_response.borrow_mut() = Some(path.clone());
             return Ok(cached);
         }
+        // Other requests can record a server wait while this one reads the cache.
+        if let Some(reason) = client.deferred.get() {
+            return Err(Failure {
+                class: FailureClass::Deferred,
+                ..Failure::fatal(reason.clone())
+            });
+        }
         let response = self
             .host
             .http(HttpRequest {
@@ -517,10 +590,13 @@ impl<'a, H: Host> Remote<'a, H> {
             .await
             .map_err(Failure::transport)?;
         if !(200..300).contains(&response.status) {
-            return Err(Failure::status(
-                response.status,
-                response.header("Retry-After"),
-            ));
+            let failure = Failure::status(response.status, response.header("Retry-After"));
+            if matches!(failure.class, FailureClass::Deferred) {
+                client
+                    .deferred
+                    .get_or_init(|| format!("{model}: {}", failure.message));
+            }
+            return Err(failure);
         }
         let value: Value = serde_json::from_slice(&response.body)
             .map_err(|error| Failure::fatal(format!("json: {error}")))?;
@@ -551,7 +627,7 @@ impl<'a, H: Host> Remote<'a, H> {
                 class: if filtered {
                     FailureClass::ContentFilter
                 } else {
-                    FailureClass::Other
+                    FailureClass::Fatal
                 },
                 ..Failure::fatal(format!("completion did not finish: {reason}"))
             });

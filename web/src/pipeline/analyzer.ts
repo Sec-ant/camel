@@ -5,7 +5,7 @@ import { type Handlers, serve } from "../rpc.ts";
 import { openStore } from "../storage/store.ts";
 import init, { Analyzer, type JsHost } from "../wasm/camel_web.js";
 import { Cancellation, createHost } from "./host.ts";
-import type { AnalyzerRequests, PipelineEvent } from "./protocol.ts";
+import type { AnalyzerRequests, PipelineEvent } from "./job-protocol.ts";
 
 let session: { readonly analyzer: Analyzer; readonly host: JsHost } | null = null;
 // Events go to the call in flight; a worker analyzes one page at a time.
@@ -14,10 +14,13 @@ let emitEvent: (event: PipelineEvent) => void = () => undefined;
 const handlers: Handlers<AnalyzerRequests, PipelineEvent> = {
   async init({ store, detector, recognizer }) {
     const models = await Promise.all([detector, recognizer].map(async (file) => new Uint8Array(await file.arrayBuffer())));
-    session?.analyzer.free();
+    const previous = session;
+    session = null;
+    previous?.analyzer.free();
+    const host = createHost(openStore(store), new Cancellation(), (event) => emitEvent(event));
     session = {
       analyzer: new Analyzer(models[0]!, models[1]!),
-      host: createHost(openStore(store), new Cancellation(), (event) => emitEvent(event)),
+      host,
     };
     return [null];
   },

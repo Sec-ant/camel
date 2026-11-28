@@ -62,8 +62,8 @@ await mkdir("dist/assets", { recursive: true });
 const ctx = await context({
   entryPoints: [
     { in: "src/main.tsx", out: "app" },
-    { in: "src/worker.ts", out: "worker" },
-    { in: "src/pipeline/worker.ts", out: "pipeline-worker" },
+    { in: "src/preview-worker.ts", out: "worker" },
+    { in: "src/pipeline/jobs-worker.ts", out: "pipeline-worker" },
     { in: "src/pipeline/analyzer.ts", out: "analyzer-worker" },
     { in: "src/styles.css", out: "app" },
   ],

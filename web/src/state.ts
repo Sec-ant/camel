@@ -138,7 +138,7 @@ export const pageFilter = signal<PageFilter>("all");
 export const railOpen = signal(innerWidth > 900 && preferences.railOpen);
 let desktopRailOpen = preferences.railOpen;
 export const helpOpen = signal(false);
-/** Field the inspector should focus after the next render ("translation" or "source"). */
+/** Field the inspector should focus after the next render. */
 export const focusRequest = signal<{ field: "translation" | "draft"; region: number | null } | null>(
   null,
 );
@@ -531,7 +531,7 @@ export async function selectRegion(id: number | null): Promise<boolean> {
     selection.value = id;
     selectedUnresolved.value = null;
     showIssueLog.value = false;
-    draft.value = null;
+    setDraft(null);
     if (id !== null) showInspector();
   });
   writeHash();

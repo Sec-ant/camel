@@ -130,6 +130,29 @@ fn review_edits_do_not_remove_content_filter_status() {
 }
 
 #[test]
+fn completing_missing_translation_clears_the_direct_refusal() {
+    let dir = project();
+    let record_path = dir.path().join("00001.json");
+    let mut record = read(&record_path);
+    record["page"]["regions"][0]["translation"] = Value::Null;
+    record["issues"] = json!([
+        {"kind": "content_filter", "error": "service declined"},
+        {"kind": "content_filter_context"}
+    ]);
+    write(&record_path, &record);
+    let (path, mut review) = export(dir.path());
+    review["pages"][0]["regions"][0]["translation"] = json!("你好！");
+    success(apply(dir.path(), &path, &review));
+
+    let updated = read(&record_path);
+    assert_eq!(updated["page"]["regions"][0]["translation"], "你好！");
+    assert_eq!(
+        updated["issues"],
+        json!([{"kind": "content_filter_context"}])
+    );
+}
+
+#[test]
 fn review_roundtrip_updates_dialogue_and_context_preserving_all_other_data() {
     let dir = project();
     let record_path = dir.path().join("00001.json");

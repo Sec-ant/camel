@@ -1,11 +1,16 @@
 //! Independent discrete Dirichlet harmonic reconstruction for narrow text masks.
 //! Four-neighbor RGB equations; no `OpenCV` code. See Damelin/Hoang arXiv:1707.06567.
-use crate::{BackgroundRepair, Rect, Span, Word, erasure::valid_domain, geometry::Candidate};
+use crate::{
+    BackgroundRepair, Rect, Span, Word,
+    coordinates::valid_domain,
+    model::Candidate,
+    spans::{dilate_mask, raster_to_spans},
+};
 use image::{Rgb, RgbImage};
 
 const MAX_PIXELS: usize = 1_048_576;
 
-pub(crate) fn mask(
+pub(super) fn mask(
     domain: Rect,
     dimensions: (u32, u32),
     spans: &[Span],
@@ -41,7 +46,7 @@ const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0100_0000_01b3;
 
 /// FNV-1a records the known source pixels and mask, not hidden glyph colors.
-pub(crate) fn fingerprint(source: &RgbImage, mask: &[bool]) -> String {
+pub(super) fn fingerprint(source: &RgbImage, mask: &[bool]) -> String {
     let mut hash = FNV_OFFSET;
     for byte in source
         .width()
@@ -63,7 +68,7 @@ pub(crate) fn fingerprint(source: &RgbImage, mask: &[bool]) -> String {
 
 /// `harmonic_v1` is fixed: source-coordinate RGB/f64, vertical initial values,
 /// red-black SOR omega=1.6, 1500 sweeps, max update<0.005, round then clamp u8.
-pub(crate) fn harmonic(source: &RgbImage, mask: &[bool]) -> Result<RgbImage, String> {
+pub(super) fn harmonic(source: &RgbImage, mask: &[bool]) -> Result<RgbImage, String> {
     let (w, h) = (source.width() as usize, source.height() as usize);
     if w < 3 || h < 3 || w * h > MAX_PIXELS || mask.len() != w * h {
         return Err("invalid harmonic dimensions".into());
@@ -161,49 +166,7 @@ fn threshold(source: &RgbImage) -> u8 {
     }
     selected
 }
-#[expect(
-    clippy::many_single_char_names,
-    reason = "w/h/r and x/y are conventional raster dimension, radius, and coordinate names"
-)]
-fn dilate(mask: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
-    let mut result = mask.to_vec();
-    for (i, &v) in mask.iter().enumerate() {
-        if v {
-            let (x, y) = (i % w, i / w);
-            for yy in y.saturating_sub(r)..=(y + r).min(h - 1) {
-                for xx in x.saturating_sub(r)..=(x + r).min(w - 1) {
-                    result[yy * w + xx] = true;
-                }
-            }
-        }
-    }
-    result
-}
-fn spans(mask: &[bool], domain: Rect) -> Vec<Span> {
-    let w = domain.width as usize;
-    let mut result = Vec::new();
-    for y in 0..domain.height as usize {
-        let mut x = 0;
-        while x < w {
-            if !mask[y * w + x] {
-                x += 1;
-                continue;
-            }
-            let start = x;
-            while x < w && mask[y * w + x] {
-                x += 1;
-            }
-            result.push(Span {
-                y: domain.y + y as u32,
-                start: domain.x + start as u32,
-                end: domain.x + x as u32,
-            });
-        }
-    }
-    result
-}
-
-pub(crate) fn propose(
+pub(super) fn propose(
     source: &RgbImage,
     candidate: &Candidate,
     words: &[Word],
@@ -211,7 +174,7 @@ pub(crate) fn propose(
     propose_with_nearby_ink(source, candidate, words, false, false)
 }
 
-pub(crate) fn propose_local(
+pub(super) fn propose_local(
     source: &RgbImage,
     candidate: &Candidate,
     words: &[Word],
@@ -219,7 +182,7 @@ pub(crate) fn propose_local(
     propose_with_nearby_ink(source, candidate, words, true, false)
 }
 
-pub(crate) fn propose_detected(
+pub(super) fn propose_detected(
     source: &RgbImage,
     candidate: &Candidate,
     words: &[Word],
@@ -229,7 +192,7 @@ pub(crate) fn propose_detected(
 
 // Extend assigned glyphs to connected foreground just outside OCR word boxes.
 fn recover_connected_ink(core: &mut [bool], other: &mut [bool], w: usize, h: usize) {
-    let nearby = dilate(core, w, h, 5);
+    let nearby = dilate_mask(core, w, h, 5);
     let mut queue: Vec<_> = core
         .iter()
         .enumerate()
@@ -253,18 +216,18 @@ fn recover_connected_ink(core: &mut [bool], other: &mut [bool], w: usize, h: usi
 }
 
 /// Recover the connected paper around a locally repaired text block.
-pub(crate) fn local_layout(
+pub(super) fn local_layout(
     source: &RgbImage,
     candidate: &Candidate,
     words: &[Word],
     erase: &[Span],
 ) -> Result<Vec<Span>, String> {
     let domain = candidate.bounds;
+    let repair = mask(domain, source.dimensions(), erase)?;
     let (w, h) = (domain.width as usize, domain.height as usize);
     let crop = image::imageops::crop_imm(source, domain.x, domain.y, domain.width, domain.height)
         .to_image();
     let cutoff = threshold(&crop);
-    let repair = mask(domain, source.dimensions(), erase)?;
     let mut paper: Vec<_> = crop
         .pixels()
         .zip(&repair)
@@ -323,7 +286,7 @@ pub(crate) fn local_layout(
             }
         }
     }
-    let layout = spans(&connected, domain);
+    let layout = raster_to_spans(&connected, domain);
     if layout.is_empty() {
         return Err("local paper has no layout area".into());
     }
@@ -396,7 +359,7 @@ fn propose_with_nearby_ink(
     if allow_nearby_ink {
         recover_connected_ink(&mut core, &mut other_ink, w, h);
     }
-    let repair = dilate(&core, w, h, 5);
+    let repair = dilate_mask(&core, w, h, 5);
     let overlap = repair
         .iter()
         .zip(&other_ink)
@@ -409,7 +372,7 @@ fn propose_with_nearby_ink(
     if repair.iter().zip(&inside).any(|(&a, &b)| a && !b) {
         return Err("glyph fringe touches the independently detected paper edge".into());
     }
-    let erase = spans(&repair, domain);
+    let erase = raster_to_spans(&repair, domain);
     mask(domain, source.dimensions(), &erase)?;
     // Test interpolation on observed paper distributed through the caption.
     // Both orientations admit short captions without concentrating at the top.
@@ -420,7 +383,7 @@ fn propose_with_nearby_ink(
         }
     }
     let find_holdout = |margin_distance| {
-        let margin = dilate(&non_paper, w, h, margin_distance);
+        let margin = dilate_mask(&non_paper, w, h, margin_distance);
         let mut holdout = vec![false; w * h];
         let mut cells = Vec::new();
         for cy in 0..4 {
@@ -714,5 +677,16 @@ mod tests {
             }],
         )
         .unwrap_err();
+        let oob_candidate = Candidate {
+            bounds: Rect {
+                x: image.width(),
+                y: 0,
+                width: 10,
+                height: 10,
+            },
+            colored: true,
+            interior: Vec::new(),
+        };
+        local_layout(&image, &oob_candidate, &words, &[]).unwrap_err();
     }
 }

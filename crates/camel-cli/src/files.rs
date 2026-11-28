@@ -3,11 +3,36 @@
 
 use std::{
     fs::File,
-    io::{self, Write as _},
-    path::Path,
+    io::{self, BufReader, Write as _},
+    path::{Component, Path, PathBuf},
 };
 
+use anyhow::{Context as _, Result};
+use camel_project::to_json_bytes;
+use serde::Serialize;
 use tempfile::NamedTempFile;
+
+/// Resolves a relative project path with only ordinary path components.
+pub(super) fn project_path(root: &Path, path: &str) -> io::Result<PathBuf> {
+    let inside = path.split('/').all(|part| {
+        let mut components = Path::new(part).components();
+        matches!(
+            (components.next(), components.next()),
+            (Some(Component::Normal(_)), None)
+        )
+    });
+    if inside {
+        Ok(root.join(path))
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "{path:?} is not a relative path inside the project {}",
+                root.display()
+            ),
+        ))
+    }
+}
 
 /// An empty temporary file in `directory`. Unlike [`NamedTempFile::new_in`],
 /// which creates owner-only files, it is created with mode `0o666` less the
@@ -69,4 +94,24 @@ mod tests {
             std::fs::metadata(&probe).unwrap().permissions().mode() & 0o777
         );
     }
+}
+
+pub(super) fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
+    serde_json::from_reader(BufReader::new(File::open(path)?))
+        .with_context(|| format!("read {}", path.display()))
+}
+
+pub(super) fn save<T: Serialize>(path: &Path, value: &T, replace: bool) -> Result<()> {
+    write_atomic(path, &to_json_bytes(value)?, replace)
+}
+
+/// Writes a synced temporary file next to `path`, then renames it into place.
+pub(super) fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
+    let file = stage(path.parent().context("output has no parent")?, bytes)?;
+    if replace {
+        file.persist(path)?;
+    } else {
+        file.persist_noclobber(path)?;
+    }
+    Ok(())
 }

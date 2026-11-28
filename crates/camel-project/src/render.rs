@@ -69,6 +69,7 @@ pub struct PagePlan<T> {
 
 impl<T> PagePlan<T> {
     /// The first typesetting error, for callers that reject partial pages.
+    #[must_use]
     pub fn take_layout_error(&mut self) -> Option<LayoutError> {
         self.retained
             .iter_mut()
@@ -225,8 +226,79 @@ pub fn source_anchors(record: &Record) -> Vec<u32> {
         .collect()
 }
 
+/// Which regions of a page are erased for a clean (text-free) export or preview.
+#[derive(Debug)]
+pub struct CleanPlan<'a> {
+    /// Regions whose erase masks should be applied.
+    pub selected: Vec<&'a camel::Region>,
+    /// Regions retained as original, with the reason each was kept.
+    pub retained: Vec<(u32, RetainReason)>,
+}
+
+/// Selects regions to erase for a clean (text-free) page, propagating
+/// overlap retention until stable so retained originals are never covered.
+#[must_use]
+pub fn plan_clean(record: &Record) -> CleanPlan<'_> {
+    let preserve_page = record.preserve_original;
+    let check_glyphs = native_glyph_masks(record.analysis.as_ref());
+    let mut skipped = Vec::with_capacity(record.page.regions.len());
+    let mut retained = Vec::new();
+    for region in &record.page.regions {
+        let reason = if preserve_page {
+            Some(RetainReason::PagePreserved)
+        } else if record.preserved_regions.contains(&region.block.id) {
+            Some(RetainReason::Preserved)
+        } else if check_glyphs && region.bubble.glyphs.is_empty() {
+            Some(RetainReason::MissingGlyphMask)
+        } else {
+            None
+        };
+        skipped.push(reason.is_some());
+        if let Some(reason) = reason {
+            retained.push((region.block.id, reason));
+        }
+    }
+    while skipped.iter().any(|&skip| skip) {
+        let overlaps: Vec<_> = record
+            .page
+            .regions
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !skipped[*i])
+            .filter(|(_, region)| {
+                record
+                    .page
+                    .regions
+                    .iter()
+                    .enumerate()
+                    .any(|(j, other)| skipped[j] && overlaps_original(region, other))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if overlaps.is_empty() {
+            break;
+        }
+        for i in overlaps {
+            skipped[i] = true;
+            retained.push((
+                record.page.regions[i].block.id,
+                RetainReason::OverlapsRetained,
+            ));
+        }
+    }
+    let selected = record
+        .page
+        .regions
+        .iter()
+        .zip(skipped)
+        .filter_map(|(region, skip)| (!skip).then_some(region))
+        .collect();
+    CleanPlan { selected, retained }
+}
+
 /// Removes translations that would cover regions keeping their original,
 /// repeating until stable, and returns the IDs removed.
+#[must_use]
 pub fn preserve_overlapping_originals(page: &mut Page) -> Vec<u32> {
     let mut preserved = Vec::new();
     loop {

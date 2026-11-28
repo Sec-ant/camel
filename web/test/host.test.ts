@@ -1,9 +1,10 @@
+import type { KeyValue } from "../src/storage/idb.ts";
 import { getEventListeners } from "node:events";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Cancellation, createHost, requestError } from "../src/pipeline/host.ts";
-import type { PipelineEvent } from "../src/pipeline/protocol.ts";
-import { HostError, type KeyValue, OverlayStore } from "../src/storage/store.ts";
+import type { PipelineEvent } from "../src/pipeline/job-protocol.ts";
+import { HostError, OverlayStore } from "../src/storage/store.ts";
 
 function store(): OverlayStore {
   const map = new Map<string, unknown>();

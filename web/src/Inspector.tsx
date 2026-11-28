@@ -2,7 +2,7 @@ import { t } from "./i18n.ts";
 // Right-hand inspector: region list, selected region properties, new-region draft, page
 // section.
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Layout, PageDocument, Region, Retained } from "./model.ts";
 import type { ReviewItem } from "./reports.ts";
 import { pagePixels } from "./Canvas.tsx";
@@ -448,19 +448,19 @@ function FillSection({ region }: { region: Region }) {
   useEffect(() => setColor(current), [current]);
 
   // Non-flat fills offer a flat colour sampled from the bubble's paper.
-  const sample = (): string => {
-    const pixels = pagePixels();
-    const sampled =
-      pixels &&
-      sampleBackground(pixels, effectiveMask(region, "interior"), effectiveMask(region, "erase"), region.glyphs);
+  const pixels = color === null ? pagePixels() : null;
+  const interior = effectiveMask(region, "interior");
+  const erase = effectiveMask(region, "erase");
+  const sampledColor = useMemo(() => {
+    const sampled = pixels && sampleBackground(pixels, interior, erase, region.glyphs);
     return sampled ? rgbHex(sampled) : "#ffffff";
-  };
-  const shown = color ?? sample();
+  }, [pixels, interior, erase, region.glyphs]);
+  const shown = color ?? sampledColor;
   const apply = (hex: string): void =>
     void submit([{ op: "set_fill", region: region.id, color: hexRgb(hex) }]);
 
-  const eraseArea = spanArea(effectiveMask(region, "erase"));
-  const interiorArea = spanArea(effectiveMask(region, "interior"));
+  const eraseArea = spanArea(erase);
+  const interiorArea = spanArea(interior);
 
   return (
     <fieldset class="group">

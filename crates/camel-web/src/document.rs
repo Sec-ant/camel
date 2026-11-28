@@ -4,9 +4,9 @@ use camel::{Rect, Span, Word};
 use camel_project::{Record, plan::PlanKey};
 use serde::Serialize;
 
-/// The page list entry for one record; see [`crate::summarize`].
+/// The page list entry for one record.
 #[derive(Debug, Serialize)]
-pub(crate) struct Summary {
+pub(super) struct Summary {
     regions: usize,
     translated: usize,
     preserved: usize,
@@ -44,7 +44,7 @@ impl Summary {
 
 /// A page's regions, unresolved OCR candidates and metadata.
 #[derive(Debug, Serialize)]
-pub(crate) struct PageDocument<'a> {
+pub(super) struct PageDocument<'a> {
     width: u32,
     height: u32,
     preserve_original: bool,

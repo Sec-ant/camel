@@ -79,5 +79,5 @@ export async function storedComic(directory: FileSystemDirectoryHandle): Promise
   for await (const entry of source.values()) {
     if (entry.kind === "file") files.push(await (entry as FileSystemFileHandle).getFile());
   }
-  return { kind: "images", name: "comic", files };
+  return { kind: "images", name: manifest.name, files };
 }
