@@ -16,7 +16,7 @@ pub struct TranslateOptions {
     /// Confirmed source-to-translation terms; saved as `glossary.json`.
     pub glossary: Option<BTreeMap<String, String>>,
     /// Location of a preceding translated project supplying terminology and
-    /// story context, resolved through [`Projects`].
+    /// story context, resolved through [`crate::host::Projects`].
     pub context_from: Option<String>,
     /// Mark failed pages and continue instead of stopping.
     pub continue_on_error: bool,
