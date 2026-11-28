@@ -356,31 +356,50 @@ fn decode_words(
 
 fn preprocess(image: &RgbImage) -> (usize, Vec<f32>) {
     let height = 48_usize;
-    let ratio = f64::from(image.width()) / f64::from(image.height());
+    let src_w = image.width();
+    let src_h = image.height();
+    let ratio = f64::from(src_w) / f64::from(src_h);
     let resized_width = (height as f64 * ratio).ceil() as usize;
     let width = resized_width.div_ceil(32) * 32 + 32;
-    let mut data = vec![0.0; 3 * height * width];
-    for y in 0..height {
-        let sy = ((y as f64 + 0.5) * f64::from(image.height()) / height as f64 - 0.5).max(0.0);
-        let y0 = (sy.floor() as u32).min(image.height() - 1);
-        let y1 = (y0 + 1).min(image.height() - 1);
-        let fy = sy - f64::from(y0);
-        for x in 0..resized_width {
-            let sx =
-                ((x as f64 + 0.5) * f64::from(image.width()) / resized_width as f64 - 0.5).max(0.0);
-            let x0 = (sx.floor() as u32).min(image.width() - 1);
-            let x1 = (x0 + 1).min(image.width() - 1);
+    let plane_len = height * width;
+    let mut data = vec![0.0; 3 * plane_len];
+    let x_table: Vec<(usize, usize, f64, f64)> = (0..resized_width)
+        .map(|x| {
+            let sx = ((x as f64 + 0.5) * f64::from(src_w) / resized_width as f64 - 0.5).max(0.0);
+            let x0 = (sx.floor() as u32).min(src_w - 1);
+            let x1 = (x0 + 1).min(src_w - 1);
             let fx = sx - f64::from(x0);
-            for channel in 0..3 {
-                let c = 2 - channel;
-                let value = (f64::from(image.get_pixel(x0, y0)[c]) * (1.0 - fx)
-                    + f64::from(image.get_pixel(x1, y0)[c]) * fx)
-                    * (1.0 - fy)
-                    + (f64::from(image.get_pixel(x0, y1)[c]) * (1.0 - fx)
-                        + f64::from(image.get_pixel(x1, y1)[c]) * fx)
-                        * fy;
-                data[channel * height * width + y * width + x] = value.round() as f32 / 127.5 - 1.0;
-            }
+            (x0 as usize * 3, x1 as usize * 3, 1.0 - fx, fx)
+        })
+        .collect();
+    let raw = image.as_raw();
+    let row_stride = src_w as usize * 3;
+    let (plane0, rest) = data.split_at_mut(plane_len);
+    let (plane1, plane2) = rest.split_at_mut(plane_len);
+    for y in 0..height {
+        let sy = ((y as f64 + 0.5) * f64::from(src_h) / height as f64 - 0.5).max(0.0);
+        let y0 = (sy.floor() as u32).min(src_h - 1);
+        let y1 = (y0 + 1).min(src_h - 1);
+        let fy = sy - f64::from(y0);
+        let wy0 = 1.0 - fy;
+        let row0 = &raw[y0 as usize * row_stride..(y0 as usize + 1) * row_stride];
+        let row1 = &raw[y1 as usize * row_stride..(y1 as usize + 1) * row_stride];
+        let dst_off = y * width;
+        for (x, &(x0, x1, wx0, fx)) in x_table.iter().enumerate() {
+            let p00 = &row0[x0..x0 + 3];
+            let p10 = &row0[x1..x1 + 3];
+            let p01 = &row1[x0..x0 + 3];
+            let p11 = &row1[x1..x1 + 3];
+            let out_idx = dst_off + x;
+            let b = (f64::from(p00[2]) * wx0 + f64::from(p10[2]) * fx) * wy0
+                + (f64::from(p01[2]) * wx0 + f64::from(p11[2]) * fx) * fy;
+            let g = (f64::from(p00[1]) * wx0 + f64::from(p10[1]) * fx) * wy0
+                + (f64::from(p01[1]) * wx0 + f64::from(p11[1]) * fx) * fy;
+            let r = (f64::from(p00[0]) * wx0 + f64::from(p10[0]) * fx) * wy0
+                + (f64::from(p01[0]) * wx0 + f64::from(p11[0]) * fx) * fy;
+            plane0[out_idx] = b.round() as f32 / 127.5 - 1.0;
+            plane1[out_idx] = g.round() as f32 / 127.5 - 1.0;
+            plane2[out_idx] = r.round() as f32 / 127.5 - 1.0;
         }
     }
     (width, data)

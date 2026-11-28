@@ -61,33 +61,70 @@ pub fn resize(source: &RgbImage, width: u32, height: u32) -> RgbImage {
     horizontal_first(source, width, height)
 }
 fn horizontal_first(source: &RgbImage, width: u32, height: u32) -> RgbImage {
-    let horizontal = if width == source.width() {
-        source.clone()
+    let owned_horizontal;
+    let horizontal: &RgbImage = if width == source.width() {
+        if height == source.height() {
+            return source.clone();
+        }
+        source
     } else {
         let coeffs = coefficients(source.width(), width);
-        RgbImage::from_fn(width, source.height(), |x, y| {
-            let (start, weights) = &coeffs[x as usize];
-            image::Rgb(std::array::from_fn(|c| {
-                let v = weights.iter().enumerate().fold(1i64 << 21, |s, (i, k)| {
-                    s + i64::from(source.get_pixel(*start + i as u32, y)[c]) * i64::from(*k)
-                });
-                (v >> 22).clamp(0, 255) as u8
-            }))
-        })
+        let src_w = source.width() as usize;
+        let dst_w = width as usize;
+        let src_h = source.height() as usize;
+        let src_bytes = source.as_raw();
+        let mut dst_bytes = vec![0u8; dst_w * src_h * 3];
+        for y in 0..src_h {
+            let src_line = &src_bytes[y * src_w * 3..(y + 1) * src_w * 3];
+            let dst_line = &mut dst_bytes[y * dst_w * 3..(y + 1) * dst_w * 3];
+            for (x, (start, weights)) in coeffs.iter().enumerate() {
+                let mut red = 1i64 << 21;
+                let mut green = 1i64 << 21;
+                let mut blue = 1i64 << 21;
+                let base = *start as usize * 3;
+                for (i, &weight) in weights.iter().enumerate() {
+                    let weight = i64::from(weight);
+                    let off = base + i * 3;
+                    red += i64::from(src_line[off]) * weight;
+                    green += i64::from(src_line[off + 1]) * weight;
+                    blue += i64::from(src_line[off + 2]) * weight;
+                }
+                let out_off = x * 3;
+                dst_line[out_off] = (red >> 22).clamp(0, 255) as u8;
+                dst_line[out_off + 1] = (green >> 22).clamp(0, 255) as u8;
+                dst_line[out_off + 2] = (blue >> 22).clamp(0, 255) as u8;
+            }
+        }
+        owned_horizontal = RgbImage::from_raw(width, source.height(), dst_bytes)
+            .expect("buffer size matches width * height * 3");
+        if height == source.height() {
+            return owned_horizontal;
+        }
+        &owned_horizontal
     };
-    if height == source.height() {
-        return horizontal;
-    }
     let coeffs = coefficients(source.height(), height);
-    RgbImage::from_fn(width, height, |x, y| {
-        let (start, weights) = &coeffs[y as usize];
-        image::Rgb(std::array::from_fn(|c| {
-            let v = weights.iter().enumerate().fold(1i64 << 21, |s, (i, k)| {
-                s + i64::from(horizontal.get_pixel(x, *start + i as u32)[c]) * i64::from(*k)
-            });
-            (v >> 22).clamp(0, 255) as u8
-        }))
-    })
+    let dst_w = width as usize;
+    let dst_h = height as usize;
+    let src_bytes = horizontal.as_raw();
+    let row_stride = dst_w * 3;
+    let mut dst_bytes = vec![0u8; row_stride * dst_h];
+    let mut acc = vec![0i64; row_stride];
+    for (y, (start, weights)) in coeffs.iter().enumerate() {
+        acc.fill(1i64 << 21);
+        for (i, &weight) in weights.iter().enumerate() {
+            let weight = i64::from(weight);
+            let src_y = *start as usize + i;
+            let src_line = &src_bytes[src_y * row_stride..(src_y + 1) * row_stride];
+            for (sum, &pixel) in acc.iter_mut().zip(src_line) {
+                *sum += i64::from(pixel) * weight;
+            }
+        }
+        let dst_line = &mut dst_bytes[y * row_stride..(y + 1) * row_stride];
+        for (dst, &val) in dst_line.iter_mut().zip(&acc) {
+            *dst = (val >> 22).clamp(0, 255) as u8;
+        }
+    }
+    RgbImage::from_raw(width, height, dst_bytes).expect("buffer size matches width * height * 3")
 }
 #[cfg(test)]
 mod tests {
