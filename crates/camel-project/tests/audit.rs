@@ -1,6 +1,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, VecDeque},
+    future::ready,
     time::Duration,
 };
 
@@ -19,35 +20,42 @@ struct AuditHost {
 }
 
 impl Host for AuditHost {
-    async fn read(&self, path: &str) -> Result<Option<Vec<u8>>, HostError> {
-        Ok(self.files.get(path).cloned())
+    fn read(&self, path: &str) -> impl Future<Output = Result<Option<Vec<u8>>, HostError>> {
+        ready(Ok(self.files.get(path).cloned()))
     }
 
-    async fn revision(&self, _: &str) -> Result<Option<String>, HostError> {
-        Ok(None)
+    fn revision(&self, _: &str) -> impl Future<Output = Result<Option<String>, HostError>> {
+        ready(Ok(None))
     }
 
-    async fn write(&self, _: &str, _: &[u8], _: WriteMode) -> Result<(), HostError> {
-        Ok(())
+    fn write(
+        &self,
+        _: &str,
+        _: &[u8],
+        _: WriteMode,
+    ) -> impl Future<Output = Result<(), HostError>> {
+        ready(Ok(()))
     }
 
-    async fn append(&self, _: &str, _: &[u8]) -> Result<(), HostError> {
-        Ok(())
+    fn append(&self, _: &str, _: &[u8]) -> impl Future<Output = Result<(), HostError>> {
+        ready(Ok(()))
     }
 
-    async fn remove(&self, _: &str) -> Result<(), HostError> {
-        Ok(())
+    fn remove(&self, _: &str) -> impl Future<Output = Result<(), HostError>> {
+        ready(Ok(()))
     }
 
-    async fn http(&self, _: HttpRequest) -> Result<HttpResponse, HostError> {
+    fn http(&self, _: HttpRequest) -> impl Future<Output = Result<HttpResponse, HostError>> {
         let result = self.replies.borrow_mut().pop_front().expect("mock reply");
         if matches!(result, Err(HostError::Cancelled)) {
             self.cancelled.set(true);
         }
-        result
+        ready(result)
     }
 
-    async fn sleep(&self, _: Duration) {}
+    fn sleep(&self, _: Duration) -> impl Future<Output = ()> {
+        ready(())
+    }
 
     fn now_ms(&self) -> u64 {
         0
