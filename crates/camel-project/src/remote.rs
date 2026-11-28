@@ -224,9 +224,9 @@ fn filter_marker(path: &str) -> String {
     format!("{}.filtered", path.strip_suffix(".json").unwrap_or(path))
 }
 
-#[derive(PartialEq, Eq)]
 enum FailureClass {
-    Other,
+    Fatal,
+    Transient,
     ContentFilter,
     Cancelled,
 }
@@ -246,7 +246,7 @@ impl Failure {
             retryable: false,
             retry_after: None,
             fallback: false,
-            class: FailureClass::Other,
+            class: FailureClass::Fatal,
         }
     }
 
@@ -265,27 +265,31 @@ impl Failure {
                 retryable: true,
                 retry_after: None,
                 fallback: true,
-                class: FailureClass::Other,
+                class: FailureClass::Transient,
             },
             other => Self::fatal(other.to_string()),
         }
     }
 
     fn status(status: u16, retry_after: Option<&str>) -> Self {
-        let delay = retry_after.and_then(|value| value.parse::<u64>().ok());
-        // A long or date-form server wait ends this run instead of retrying
-        // earlier than requested. Completed pages remain resumable.
+        let delay = retry_after.and_then(|value| value.trim().parse::<u64>().ok());
+        // A long or date-form server wait remains transient but prevents
+        // immediate retries and model fallback for this request.
         let can_wait = retry_after.is_none() || delay.is_some_and(|seconds| seconds <= 30);
-        let transient = matches!(status, 408 | 429 | 500 | 502 | 503 | 504) && can_wait;
+        let transient = matches!(status, 408 | 429 | 500 | 502 | 503 | 504);
         Self {
             message: match retry_after {
                 Some(value) => format!("HTTP {status}; Retry-After: {value}"),
                 None => format!("HTTP {status}"),
             },
-            retryable: transient,
+            retryable: transient && can_wait,
             retry_after: delay.map(Duration::from_secs),
-            fallback: transient,
-            class: FailureClass::Other,
+            fallback: transient && can_wait,
+            class: if transient {
+                FailureClass::Transient
+            } else {
+                FailureClass::Fatal
+            },
         }
     }
 }
@@ -426,14 +430,11 @@ impl<'a, H: Host> Remote<'a, H> {
         };
         let response = result.map_err(|error| {
             let message = format!("{model}: {}", error.message);
-            if error.class == FailureClass::Cancelled {
-                TranslationError::Cancelled
-            } else if error.class == FailureClass::ContentFilter {
-                TranslationError::ContentFilter(message)
-            } else if error.retryable {
-                TranslationError::TransientService(message)
-            } else {
-                TranslationError::Service(message)
+            match error.class {
+                FailureClass::Cancelled => TranslationError::Cancelled,
+                FailureClass::ContentFilter => TranslationError::ContentFilter(message),
+                FailureClass::Transient => TranslationError::TransientService(message),
+                FailureClass::Fatal => TranslationError::Service(message),
             }
         })?;
         *self.model_used.borrow_mut() = model.into();
@@ -599,7 +600,7 @@ impl<'a, H: Host> Remote<'a, H> {
                 class: if filtered {
                     FailureClass::ContentFilter
                 } else {
-                    FailureClass::Other
+                    FailureClass::Fatal
                 },
                 ..Failure::fatal(format!("completion did not finish: {reason}"))
             });

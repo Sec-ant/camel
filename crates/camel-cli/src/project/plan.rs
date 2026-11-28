@@ -10,7 +10,7 @@ use camel_project::{
     prepare::PLAN_FILE,
 };
 
-use super::{read, run};
+use super::{read, read_index, run};
 use crate::{
     Service,
     host::{Console, FsHost},
@@ -83,7 +83,7 @@ pub(super) fn repaired_plan(project: &Path, page: &str, updated: &Record) -> Res
     if !project.join(PLAN_FILE).exists() {
         return Ok(None);
     }
-    let index: Vec<String> = read(&project.join("index.json"))?;
+    let index = read_index(project)?;
     let previous = index
         .iter()
         .map(|name| Ok(PlanKey::of(&read(&project.join(name))?)))

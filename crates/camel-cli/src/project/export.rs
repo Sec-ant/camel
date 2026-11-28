@@ -155,9 +155,7 @@ impl<'a> Publisher<'a> {
             }
         }
         for (destination, staged) in artifacts {
-            if !destination.exists() {
-                staged.persist_noclobber(destination)?;
-            }
+            publish_matching(&destination, staged)?;
         }
         Ok(())
     }

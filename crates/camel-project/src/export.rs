@@ -383,6 +383,9 @@ pub async fn render(
             ));
         }
         let original = page_image(pages, &record.source)?;
+        if original.dimensions() != (record.page.width, record.page.height) {
+            return Err(Error::DimensionsChanged { page: name.clone() });
+        }
         let mut plan = plan_page(&record, |page, anchors| {
             let mut image = original.clone();
             let layouts = typesetter.render_with_source_anchors(

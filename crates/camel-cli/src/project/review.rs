@@ -11,7 +11,7 @@ use camel_project::{Record, edit};
 
 use super::{
     plan::{load_edited, save_edited},
-    read, write_atomic,
+    read, read_index, write_atomic,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -101,7 +101,7 @@ fn deserialize_optional_font_size<'de, D: serde::Deserializer<'de>>(
 }
 
 pub fn export_review(project: &Path, output: &Path) -> Result<()> {
-    let index: Vec<String> = read(&project.join("index.json"))?;
+    let index = read_index(project)?;
     let mut pages = Vec::new();
     for name in index {
         let record: Record = read(&project.join(&name))?;
@@ -162,7 +162,7 @@ pub fn apply_review(project: &Path, input: &Path) -> Result<()> {
     if review.schema_version != 1 {
         bail!("unsupported review schema {}", review.schema_version);
     }
-    let index: Vec<String> = read(&project.join("index.json"))?;
+    let index = read_index(project)?;
     let mut seen = BTreeSet::new();
     let mut checked_plan = false;
     let mut checked_pages = Vec::with_capacity(review.pages.len());

@@ -4,10 +4,32 @@
 use std::{
     fs::File,
     io::{self, Write as _},
-    path::Path,
+    path::{Component, Path, PathBuf},
 };
 
 use tempfile::NamedTempFile;
+
+/// Resolves a relative project path with only ordinary path components.
+pub(crate) fn project_path(root: &Path, path: &str) -> io::Result<PathBuf> {
+    let inside = path.split('/').all(|part| {
+        let mut components = Path::new(part).components();
+        matches!(
+            (components.next(), components.next()),
+            (Some(Component::Normal(_)), None)
+        )
+    });
+    if inside {
+        Ok(root.join(path))
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "{path:?} is not a relative path inside the project {}",
+                root.display()
+            ),
+        ))
+    }
+}
 
 /// An empty temporary file in `directory`. Unlike [`NamedTempFile::new_in`],
 /// which creates owner-only files, it is created with mode `0o666` less the

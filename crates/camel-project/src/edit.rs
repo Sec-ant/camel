@@ -248,7 +248,7 @@ pub fn finish(record: &mut Record, plan_changed: bool) {
     {
         record
             .issues
-            .retain(|issue| !matches!(issue, Issue::TranslationFailed { .. }));
+            .retain(|issue| !issue.is_translation_failure());
     }
 }
 
@@ -313,7 +313,8 @@ pub fn set_translation(
 ///
 /// The translation checkpoint follows the correction so a later `translate`
 /// run still accepts the page. The manual text supersedes any
-/// model-proposed correction. Returns whether the text changed.
+/// model-proposed correction. Returns whether the OCR text or its effective
+/// correction changed.
 ///
 /// # Errors
 ///
@@ -324,13 +325,14 @@ pub fn set_source(record: &mut Record, id: u32, text: &str) -> Result<bool, Edit
         return Err(invalid("Source text must not be empty"));
     }
     let region = region_mut(&mut record.page, id)?;
-    if region.block.text == text {
-        return Ok(false);
+    let changed = region.block.text != text;
+    if changed {
+        text.clone_into(&mut region.block.text);
     }
-    let region = region_mut(&mut record.page, id)?;
-    text.clone_into(&mut region.block.text);
-    if let Some(geometry) = geometry_mut(record, id) {
-        geometry.corrected_source = None;
+    let correction = geometry_mut(record, id).and_then(|geometry| geometry.corrected_source.take());
+    let changed = changed || correction.is_some_and(|previous| previous != text);
+    if !changed {
+        return Ok(false);
     }
     if let Some(snapshot) = &mut record.translated_source {
         for (snapshot_id, source) in snapshot.iter_mut() {

@@ -333,14 +333,19 @@ fn run(cli: Cli) -> Result<()> {
             jobs,
             skip_pages,
             service,
-        } => project::audit(
-            &project,
-            &service.resolve(config.translation)?,
-            cli.quiet,
-            &output,
-            jobs.map_or(1, std::num::NonZeroUsize::get),
-            &skip_pages,
-        ),
+        } => {
+            let jobs = jobs
+                .or(config.translation.jobs)
+                .map_or(1, std::num::NonZeroUsize::get);
+            project::audit(
+                &project,
+                &service.resolve(config.translation)?,
+                cli.quiet,
+                &output,
+                jobs,
+                &skip_pages,
+            )
+        }
         Command::CheckTerms { project, output } => project::check_terms(&project, &output),
         Command::CheckLayout {
             project,

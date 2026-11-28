@@ -120,6 +120,18 @@ impl<H: Host> Translator for ObservedRemote<'_, '_, H> {
         self.observe(input, &result);
         result
     }
+
+    async fn complete_with_image(
+        &self,
+        system: &str,
+        input: &str,
+        jpeg: &[u8],
+    ) -> Result<String, TranslationError> {
+        let result = self.remote.complete_with_image(system, input, jpeg).await;
+        self.observe(input, &result);
+        result
+    }
+
     async fn complete_with_crops(
         &self,
         system: &str,

@@ -933,6 +933,7 @@ fn inspection_summarizes_translation_progress() {
     let mut record = read_record(&second);
     let mut another = record["page"]["regions"][0].clone();
     another["block"]["id"] = json!(20);
+    another["translation"] = json!("   ");
     record["page"]["regions"][0]["translation"] = json!("二");
     record["page"]["regions"]
         .as_array_mut()
@@ -943,11 +944,13 @@ fn inspection_summarizes_translation_progress() {
     let fourth = dir.path().join("00004.json");
     let mut record = read_record(&fourth);
     record["preserved_regions"] = json!([4]);
+    record["page"]["regions"][0]["translation"] = json!("四");
     write_record(&fourth, &record);
 
     let fifth = dir.path().join("00005.json");
     let mut record = read_record(&fifth);
     record["preserve_original"] = json!(true);
+    record["page"]["regions"][0]["translation"] = json!("五");
     write_record(&fifth, &record);
 
     let output = success(cli().arg("inspect").arg(dir.path()).output().unwrap());
@@ -959,6 +962,15 @@ fn inspection_summarizes_translation_progress() {
             "pending_pages": 1, "no_translatable_regions_pages": 1, "preserved_pages": 1,
             "pages_with_issues": 1, "content_filter_affected_pages": 1
         })
+    );
+    assert_eq!(
+        inspection["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|page| &page["translated"])
+            .collect::<Vec<_>>(),
+        vec![&json!(1), &json!(1), &json!(0), &json!(0), &json!(0)]
     );
     let output = success(
         cli()
@@ -1364,6 +1376,28 @@ fn exhausted_transient_error_is_marked_and_later_page_is_translated() {
         "你好"
     );
     assert_eq!(read_record(&dir.path().join("00002.json")), completed);
+}
+
+#[test]
+fn unbounded_retry_after_still_reports_a_temporary_service_error() {
+    for wait in ["31", "Sat, 28 Nov 2026 08:00:00 GMT"] {
+        let dir = project(&[(7, "Hello")]);
+        let (url, handle) = http_server(vec![(
+            503,
+            vec![("Retry-After".into(), wait.into())],
+            json!({}),
+        )]);
+        let output = translate(dir.path(), &url)
+            .env("XDG_CONFIG_HOME", dir.path())
+            .env("CAMEL_API_KEY", "integration-key")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert!(stderr.contains("temporarily unavailable"), "{stderr}");
+        assert!(stderr.contains(wait), "{stderr}");
+        assert_eq!(handle.join().unwrap().len(), 1);
+    }
 }
 
 #[test]

@@ -518,7 +518,7 @@ struct Dispatch {
 /// # Errors
 ///
 /// Fails on unreadable project files, an unknown skip page, an oversized
-/// request, or a non-transient service error.
+/// request, an acknowledged cancellation, or a non-transient service error.
 ///
 /// # Panics
 ///
@@ -686,31 +686,21 @@ pub async fn audit(
         results[index] = result;
     }
     drop(running);
-    if host.cancelled()
-        && results.iter().any(|result| {
-            result
-                .as_ref()
-                .is_none_or(|result| result.as_ref().err().is_some_and(Error::is_cancelled))
-        })
-        && results.iter().flatten().all(|result| match result {
-            Ok(TaskOutcome::Failure(_)) => false,
-            Err(error) => error.is_cancelled(),
-            _ => true,
-        })
-    {
-        return Err(Error::Cancelled);
-    }
+    let mut cancelled = host.cancelled() && results.iter().any(Option::is_none);
     let mut outcomes = Vec::new();
     let mut fatal = Vec::new();
     for result in results.into_iter().flatten() {
         match result {
             Ok(outcome) => outcomes.push(outcome),
-            Err(error) if error.is_cancelled() => {}
+            Err(error) if error.is_cancelled() => cancelled = true,
             Err(error) => fatal.push(chain(&error)),
         }
     }
     if !fatal.is_empty() {
         return fail(format!("audit failed: {}", fatal.join("; ")));
+    }
+    if cancelled {
+        return Err(Error::Cancelled);
     }
     Ok(make_review(&pages, outcomes))
 }

@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result, bail};
 use camel::{Page, Rect, analysis::AnalysisMetadata};
 use serde::{Deserialize, Serialize};
 
-use super::{Record, read, save};
+use super::{Record, read, read_index, save};
 
 #[derive(Deserialize)]
 struct FreshPage {
@@ -158,9 +158,8 @@ fn merge(name: &str, mut old: Record, fresh: FreshPage) -> Result<(Record, Vec<U
 }
 
 pub fn refresh(project: &Path, fresh: &Path, output: &Path, quiet: bool) -> Result<()> {
-    let index: Vec<String> = read(&project.join("index.json"))?;
-    if fresh.join("index.json").exists() && read::<Vec<String>>(&fresh.join("index.json"))? != index
-    {
+    let index = read_index(project)?;
+    if fresh.join("index.json").exists() && read_index(fresh)? != index {
         bail!("fresh analysis has a different page index");
     }
     fs::create_dir(output).with_context(|| format!("create new project {}", output.display()))?;

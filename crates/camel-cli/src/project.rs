@@ -59,6 +59,15 @@ pub(crate) fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
         .with_context(|| format!("read {}", path.display()))
 }
 
+/// Loads the project page index and validates every path before a workflow uses it.
+fn read_index(project: &Path) -> Result<Vec<String>> {
+    let index: Vec<String> = read(&project.join("index.json"))?;
+    for name in &index {
+        crate::files::project_path(project, name)?;
+    }
+    Ok(index)
+}
+
 pub(crate) fn save<T: Serialize>(path: &Path, value: &T, replace: bool) -> Result<()> {
     write_atomic(path, &to_json_bytes(value)?, replace)
 }

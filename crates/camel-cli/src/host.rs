@@ -3,7 +3,7 @@
 use std::{
     fs,
     io::{self, Write as _},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::{
         Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -59,21 +59,7 @@ impl FsHost {
     /// such as `index.json`, so anything that could leave the project — an
     /// absolute path, `..`, `.` or an empty component — is rejected.
     fn path(&self, path: &str) -> Result<PathBuf, HostError> {
-        let inside = path.split('/').all(|part| {
-            let mut components = Path::new(part).components();
-            matches!(
-                (components.next(), components.next()),
-                (Some(Component::Normal(_)), None)
-            )
-        });
-        if inside {
-            Ok(self.root.join(path))
-        } else {
-            Err(HostError::Io(format!(
-                "{path:?} is not a relative path inside the project {}",
-                self.root.display()
-            )))
-        }
+        files::project_path(&self.root, path).map_err(|error| HostError::Io(error.to_string()))
     }
 
     fn io_error(&self, path: &str, error: &io::Error) -> HostError {
