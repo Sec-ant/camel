@@ -5,7 +5,9 @@ use anyhow::{Context as _, Result, bail};
 use camel::{Page, Rect, analysis::AnalysisMetadata};
 use serde::{Deserialize, Serialize};
 
-use super::{Record, read, read_index, save};
+use super::project_inputs::read_index;
+use crate::files::{read_json as read, save};
+use camel_project::Record;
 
 #[derive(Deserialize)]
 struct FreshPage {

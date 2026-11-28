@@ -11,7 +11,8 @@ use camel_project::{
     status::{PageStatus, TranslationState},
 };
 
-use super::{read, read_index};
+use super::project_inputs::read_index;
+use crate::files::read_json as read;
 
 pub fn inspect(project: &Path) -> Result<Value> {
     let index = read_index(project)?;

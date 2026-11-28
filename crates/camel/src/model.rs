@@ -157,25 +157,25 @@ mod glyph_mask {
         let mut remaining = MAX_DECOMPRESSED_BYTES;
         for span in spans {
             // Each delta fits in 33 zigzag bits, or at most five varint bytes.
-            let mut encoded = [0_u8; 3 * 5];
+            let mut span_bytes = [0_u8; 3 * 5];
             let mut len = 0;
             for (i, value) in [span.y, span.start, span.end].into_iter().enumerate() {
                 let delta = i64::from(value) - previous[i];
                 previous[i] = i64::from(value);
                 let mut value = ((delta << 1) ^ (delta >> 63)) as u64;
                 while value >= 128 {
-                    encoded[len] = (value as u8 & 127) | 128;
+                    span_bytes[len] = (value as u8 & 127) | 128;
                     len += 1;
                     value >>= 7;
                 }
-                encoded[len] = value as u8;
+                span_bytes[len] = value as u8;
                 len += 1;
             }
             remaining = remaining
                 .checked_sub(len)
                 .ok_or_else(|| S::Error::custom(SIZE_LIMIT))?;
             encoder
-                .write_all(&encoded[..len])
+                .write_all(&span_bytes[..len])
                 .map_err(S::Error::custom)?;
         }
         let bytes = encoder.finish().map_err(S::Error::custom)?;

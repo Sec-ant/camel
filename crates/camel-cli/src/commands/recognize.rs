@@ -13,7 +13,8 @@ use camel_project::{
     source::SourceManifest,
 };
 
-use super::{file_digest, read, run};
+use super::project_inputs::{file_digest, run_workflow};
+use crate::files::read_json as read;
 use crate::fs_host::{Console, FsHost};
 
 fn analysis_state(files: &[PathBuf], models: &Path) -> Result<AnalysisState> {
@@ -107,7 +108,7 @@ pub fn analyze(
         }
     }
     let host = FsHost::new(output, Console::new(quiet));
-    let completed = run(begin_analysis(
+    let completed = run_workflow(begin_analysis(
         &host,
         &mut LockedComic(&source),
         pages,
@@ -116,7 +117,7 @@ pub fn analyze(
         resuming,
     ))?;
     crate::batch::analyze_pages(&source, pages, &host, &engine, jobs, &completed)?;
-    run(finish_analysis(&host, pages))
+    run_workflow(finish_analysis(&host, pages))
 }
 
 fn default_models() -> Result<PathBuf> {

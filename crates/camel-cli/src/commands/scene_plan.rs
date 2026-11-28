@@ -12,12 +12,13 @@ use camel_project::{
     prepare::PLAN_FILE,
 };
 
-use super::{read, read_index, run};
+use super::project_inputs::{read_index, run_workflow};
+use crate::files::read_json as read;
 use crate::fs_host::{Console, FsHost};
 
 pub fn prepare(project: &Path, service: &ServiceOptions, quiet: bool, jobs: usize) -> Result<()> {
     let host = FsHost::new(project, Console::new(quiet));
-    run(camel_project::prepare::prepare(
+    run_workflow(camel_project::prepare::prepare(
         &host,
         &service.settings(None),
         jobs,
@@ -101,8 +102,8 @@ pub(super) fn repaired_plan(project: &Path, page: &str, updated: &Record) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::super::save;
     use super::*;
+    use crate::files::save;
     use camel_project::plan::{INVALIDATED_SUMMARY, Scene, fingerprint};
     use serde_json::json;
 
@@ -119,7 +120,7 @@ mod tests {
 
     fn load(project: &Path) -> Result<Plan> {
         let host = FsHost::new(project, Console::new(true));
-        run(camel_project::prepare::load_plan(&host))
+        run_workflow(camel_project::prepare::load_plan(&host))
     }
 
     #[test]

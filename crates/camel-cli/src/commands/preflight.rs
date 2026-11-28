@@ -6,7 +6,8 @@ use std::path::Path;
 
 use anyhow::{Result, bail};
 
-use super::{load_font, run, save};
+use super::project_inputs::{load_font, run_workflow};
+use crate::files::save;
 use crate::fs_host::{Console, FsHost};
 
 pub fn check_layout(project: &Path, font: Option<&Path>, output: &Path, quiet: bool) -> Result<()> {
@@ -17,7 +18,7 @@ pub fn check_layout(project: &Path, font: Option<&Path>, output: &Path, quiet: b
     let (font, bytes) = load_font(font)?;
     let host = FsHost::new(project, Console::new(quiet));
     let mut pages = ProjectSource::open(project)?;
-    let report = run(camel_project::check_layout::check_layout(
+    let report = run_workflow(camel_project::check_layout::check_layout(
         &host,
         &mut pages,
         &bytes,

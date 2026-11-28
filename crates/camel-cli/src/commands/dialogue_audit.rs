@@ -8,7 +8,8 @@ use anyhow::{Context as _, Result, bail};
 use camel_project::audit::{AuditFailure, failure_details};
 use serde::Deserialize;
 
-use super::{read, run, save};
+use super::project_inputs::run_workflow;
+use crate::files::{read_json as read, save};
 use crate::fs_host::{Console, FsHost};
 
 #[derive(Deserialize)]
@@ -75,7 +76,7 @@ pub fn audit(
         })
         .transpose()?;
     let host = FsHost::new(project, Console::new(quiet));
-    let review = run(camel_project::audit::audit(
+    let review = run_workflow(camel_project::audit::audit(
         &host,
         &service.settings(translation_policy),
         jobs,

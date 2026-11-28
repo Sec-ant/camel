@@ -1,7 +1,5 @@
-use super::{
-    read,
-    scene_plan::{load_edited, save_edited},
-};
+use super::scene_plan::{load_edited, save_edited};
+use crate::files::read_json as read;
 use crate::project_source::ProjectSource;
 use anyhow::{Context as _, Result, bail, ensure};
 use camel::{Rect, Span, mask};

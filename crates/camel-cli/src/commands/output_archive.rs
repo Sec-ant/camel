@@ -17,7 +17,8 @@ use camel_project::{
 use serde_json::Value;
 use tempfile::NamedTempFile;
 
-use super::{load_font, read, run};
+use super::project_inputs::{load_font, run_workflow};
+use crate::files::read_json as read;
 use crate::{
     files,
     fs_host::{Console, ExportView, FsHost, host_error},
@@ -242,7 +243,7 @@ pub fn render(
     let (_, font) = load_font(font)?;
     let host = FsHost::new(project, Console::exporting(quiet, output, is_cbz(output)));
     let mut sink = Publisher::new(output, host.console().export(), Kind::Render { report });
-    run(camel_project::export::render(
+    run_workflow(camel_project::export::render(
         &host,
         &mut pages,
         &mut sink,
@@ -263,7 +264,7 @@ pub fn erase(project: &Path, output: &Path, mask_output: Option<&Path>, quiet: b
         host.console().export(),
         Kind::Erase { masks: mask_output },
     );
-    run(camel_project::export::erase(
+    run_workflow(camel_project::export::erase(
         &host,
         &mut pages,
         &mut sink,

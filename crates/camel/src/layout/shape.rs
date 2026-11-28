@@ -2,7 +2,7 @@
 
 use crate::{Bubble, Rect, Span};
 
-use super::LayoutError;
+use super::layout_result::LayoutError;
 
 pub(super) struct Shape {
     pub(super) bounds: Rect,

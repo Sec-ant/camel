@@ -10,10 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use camel_project::{Record, edit, status::PageStatus};
 
-use super::{
-    read, read_index,
-    scene_plan::{load_edited, save_edited},
-};
+use super::project_inputs::read_index;
+use super::scene_plan::{load_edited, save_edited};
+use crate::files::read_json as read;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Review {

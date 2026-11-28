@@ -1,6 +1,6 @@
 //! Line-break rules and the constrained line-breaking search.
 
-use super::{Layout, font::Metrics};
+use super::{font::Metrics, layout_result::Layout};
 
 pub(super) struct WordBreaks<'a> {
     pub(super) words: &'a [bool],

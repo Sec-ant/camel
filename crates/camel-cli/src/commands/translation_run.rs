@@ -7,7 +7,8 @@ use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{Context as _, Result};
 
-use super::{read, run};
+use super::project_inputs::run_workflow;
+use crate::files::read_json as read;
 use crate::fs_host::{Console, FsHost, FsProjects};
 
 /// What `camel translate` was asked to do besides the service to use.
@@ -50,7 +51,7 @@ pub fn translate(
         .transpose()?;
     let host = FsHost::new(project, Console::new(options.quiet));
     let mut pages = ProjectSource::open(project)?;
-    run(camel_project::translate::translate(
+    run_workflow(camel_project::translate::translate(
         &host,
         &FsProjects,
         &mut pages,
