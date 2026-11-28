@@ -68,6 +68,9 @@ pub enum TranslationError {
     /// The translation service failed in a way that may succeed on retry.
     #[error("translation service temporarily unavailable: {0}")]
     TransientService(String),
+    /// The service requested a wait longer than this run can honor.
+    #[error("translation service temporarily unavailable: {0}; rerun later")]
+    DeferredService(String),
     /// The translation service refused the content.
     #[error("translation service content_filter: {0}")]
     ContentFilter(String),

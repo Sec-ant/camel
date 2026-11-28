@@ -1379,15 +1379,31 @@ fn exhausted_transient_error_is_marked_and_later_page_is_translated() {
 }
 
 #[test]
-fn unbounded_retry_after_still_reports_a_temporary_service_error() {
-    for wait in ["31", "Sat, 28 Nov 2026 08:00:00 GMT"] {
-        let dir = project(&[(7, "Hello")]);
-        let (url, handle) = http_server(vec![(
-            503,
-            vec![("Retry-After".into(), wait.into())],
-            json!({}),
-        )]);
+fn long_retry_after_stops_translation_even_when_continuing_after_errors() {
+    for wait in ["31", "Wed, 21 Oct 2099 07:28:00 GMT"] {
+        let dir = project(&[(7, "Hello"), (29, "Next page")]);
+        let pages = [dir.path().join("00001.json"), dir.path().join("00002.json")];
+        let before = pages.each_ref().map(|path| fs::read(path).unwrap());
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", server.server_addr());
+        let handle = thread::spawn(move || {
+            let request = server
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+                .unwrap();
+            request
+                .respond(
+                    tiny_http::Response::empty(503)
+                        .with_header(tiny_http::Header::from_bytes("Retry-After", wait).unwrap()),
+                )
+                .unwrap();
+            server
+                .recv_timeout(Duration::from_millis(500))
+                .unwrap()
+                .is_none()
+        });
         let output = translate(dir.path(), &url)
+            .args(["--continue-on-error", "--fallback-model", "backup"])
             .env("XDG_CONFIG_HOME", dir.path())
             .env("CAMEL_API_KEY", "integration-key")
             .output()
@@ -1396,7 +1412,8 @@ fn unbounded_retry_after_still_reports_a_temporary_service_error() {
         assert!(!output.status.success());
         assert!(stderr.contains("temporarily unavailable"), "{stderr}");
         assert!(stderr.contains(wait), "{stderr}");
-        assert_eq!(handle.join().unwrap().len(), 1);
+        assert!(handle.join().unwrap(), "request sent before Retry-After");
+        assert_eq!(pages.map(fs::read).map(Result::unwrap), before);
     }
 }
 

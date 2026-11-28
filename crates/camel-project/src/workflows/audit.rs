@@ -518,7 +518,8 @@ struct Dispatch {
 /// # Errors
 ///
 /// Fails on unreadable project files, an unknown skip page, an oversized
-/// request, an acknowledged cancellation, or a non-transient service error.
+/// request, an acknowledged cancellation, a non-transient service error, or
+/// a server-requested wait beyond the run's retry budget.
 ///
 /// # Panics
 ///

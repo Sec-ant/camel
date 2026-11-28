@@ -1,7 +1,7 @@
 //! Resumable page translation with context, terminology and scenes.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::{BTreeMap, BTreeSet},
     ops::Range,
 };
@@ -119,6 +119,7 @@ struct Run<'a, H, S> {
     host: &'a H,
     pages: &'a RefCell<&'a mut S>,
     service: &'a Service,
+    client: OnceCell<Client>,
     index: &'a [String],
     config: &'a TranslationConfig,
     prompt: Option<&'a str>,
@@ -140,8 +141,9 @@ struct SceneSync<'a> {
 /// # Errors
 ///
 /// Fails on unreadable or inconsistent project files and service errors;
-/// with [`TranslateOptions::continue_on_error`] failed pages are marked and
-/// reported together at the end.
+/// with [`TranslateOptions::continue_on_error`] recoverable page failures are
+/// marked and reported together. A server-requested wait beyond the run's
+/// retry budget ends the run and leaves completed pages resumable.
 ///
 /// # Panics
 ///
@@ -335,6 +337,7 @@ pub async fn translate<H: Host, P: Projects>(
         host,
         pages: &pages,
         service,
+        client: OnceCell::new(),
         index: &index,
         config: &config,
         prompt,
@@ -420,6 +423,7 @@ async fn translate_range<H: Host, S: PageSource>(
         host,
         pages,
         service,
+        ref client,
         index,
         config,
         prompt,
@@ -431,7 +435,6 @@ async fn translate_range<H: Host, S: PageSource>(
     let parallel = scene.is_some();
     let stop = scene.map(|scene| scene.stopped);
     let halted = || stop.is_some_and(Cell::get) || host.cancelled();
-    let mut client = None;
     let mut failed_pages = 0;
     let mut filtered_pages = 0;
     // Parallel tasks already start with scene-local context. A filter in an
@@ -609,9 +612,11 @@ async fn translate_range<H: Host, S: PageSource>(
                 index: i + 1,
                 total: index.len(),
             });
-            let client = match &mut client {
-                Some(client) => client,
-                empty => empty.insert(Client::new(service, options.cache, prompt)?),
+            let client = if let Some(client) = client.get() {
+                client
+            } else {
+                let new_client = Client::new(service, options.cache, prompt)?;
+                client.get_or_init(|| new_client)
             };
             let remote = Remote::new(host, client, stop);
             remote.set_task(name);
