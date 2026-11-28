@@ -76,7 +76,7 @@ extern "C" {
     pub type JsHost;
 
     #[wasm_bindgen(method, getter)]
-    fn name(this: &JsHost) -> String;
+    pub(super) fn name(this: &JsHost) -> String;
     #[wasm_bindgen(method, catch, js_name = read)]
     fn read_file(this: &JsHost, path: &str) -> Result<Promise, JsValue>;
     #[wasm_bindgen(method, catch, js_name = revision)]

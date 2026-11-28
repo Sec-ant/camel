@@ -1,7 +1,8 @@
+import type { KeyValue } from "../src/storage/idb.ts";
 import assert from "node:assert/strict";
 import { exportSnapshot } from "../src/pipeline/snapshot.ts";
 import { test } from "node:test";
-import { DirectoryStore, HostError, type KeyValue, OverlayStore, checkMode, classifyFolder, snapshotIdentity, snapshotOverlays, splitPath, writeExportFile } from "../src/storage/store.ts";
+import { DirectoryStore, HostError, OverlayStore, checkMode, classifyFolder, snapshotIdentity, snapshotOverlays, splitPath, writeExportFile } from "../src/storage/store.ts";
 
 function memory(): KeyValue {
   const map = new Map<string, unknown>();

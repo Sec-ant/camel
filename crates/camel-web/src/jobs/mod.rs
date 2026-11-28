@@ -2,7 +2,7 @@
 //! JavaScript hosts whose methods return promises. Compiled only for `wasm32`.
 //!
 //! Every operation resolves to `{"message", "output"}` JSON and reports
-//! [`Event`]s as JSON through `JsHost.report`; failures reject with the same
+//! [`camel_project::host::Event`]s as JSON through `JsHost.report`; failures reject with the same
 //! message the command line prints.
 
 mod browser_host;
@@ -18,11 +18,12 @@ use camel_project::{
     analyze::{AnalysisSource, AnalysisState},
     chain,
     export::{ExportFormat, RenderOptions},
-    host::{Event, Host, WriteMode},
+    host::{Host, WriteMode},
     source::SourceManifest,
     to_json_bytes,
     translate::TranslateOptions,
 };
+use js_sys::Promise;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;

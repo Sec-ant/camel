@@ -3,11 +3,12 @@
 // module state so a run survives moving between screens. Closing the tab stops the workers;
 // the next run of the same operation resumes from what was written.
 
+import type { ModelFiles } from "../storage/models.ts";
 import { signal } from "@preact/signals";
 import { call } from "../engine.ts";
 import { WorkerClient } from "../rpc.ts";
 import { activeSession, flushForSnapshot, syncProject } from "../state.ts";
-import { type ComicFiles, type ModelFiles, discardExport, downloadExport } from "../storage/files.ts";
+import { type ComicFiles, discardExport, downloadExport } from "../storage/files.ts";
 import type { ProjectStore } from "../storage/store.ts";
 import { type LogLine, Progress, describeEvent } from "./progress.ts";
 import type {

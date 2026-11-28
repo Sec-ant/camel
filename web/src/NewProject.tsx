@@ -1,3 +1,4 @@
+import type { ModelFiles } from "./storage/models.ts";
 import { t } from "./i18n.ts";
 // New project: comic, output location, models and analyzer workers; runs the analysis in a
 // pool of workers (resumable) and opens the workbench when it completes.
@@ -14,7 +15,6 @@ import {
   type BrowserProject,
   type ComicChoice,
   type FontData,
-  type ModelFiles,
   ProjectFiles,
   browserProject,
   browserProjects,

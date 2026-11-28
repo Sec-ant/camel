@@ -1,3 +1,4 @@
+import type { KeyValue } from "../src/storage/idb.ts";
 import "./browser.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -6,7 +7,7 @@ import type { Edit } from "../src/model.ts";
 import type { RequestMessage } from "../src/rpc.ts";
 import { Session } from "../src/session.ts";
 import { ProjectFiles } from "../src/storage/files.ts";
-import { type KeyValue, OverlayStore } from "../src/storage/store.ts";
+import { OverlayStore } from "../src/storage/store.ts";
 
 const SUMMARY = { regions: 0, translated: 0, preserved: 0, missing: 0, unresolved: 0, issues: 0, preserve_original: false, plan_key: null };
 

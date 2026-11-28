@@ -60,6 +60,12 @@ just web      # build the workbench and run frontend tests
 just check    # Rust formatting, Clippy, tests, and docs
 ```
 
-The static build is written to `web/dist/`. GitHub Actions deploys it to GitHub Pages on pushes to `main`.
+The static build is written to `web/dist/`. Pull requests run Rust and workbench checks in GitHub Actions. Pushes to `main` deploy the workbench to GitHub Pages.
+
+## Architecture
+
+`camel` owns the page model and pixel algorithms. `camel-vision` combines model inference with line segmentation and page recognition. Project workflows in `camel-project/src/workflows/` use the shared scene, rendering and storage engines. The CLI commands and browser workers provide file, network and progress adapters for those workflows.
+
+![Camel workspace dependencies from CLI and WebAssembly down to the project, vision and pixel layers](assets/architecture.svg)
 
 The starter project contains two pages from [*Anda's Game*](https://archive.org/details/CoryDoctorowsFuturisticTalesOfTheHereAndNow), by Cory Doctorow, Dara Naraghi, Esteve Polls and collaborators, with Chinese translations. The sample is licensed for noncommercial use under [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/); its license is separate from the software. The default preview font is [LXGW WenKai](https://github.com/lxgw/LxgwWenKai), licensed under the SIL Open Font License.

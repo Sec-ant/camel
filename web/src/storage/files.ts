@@ -9,7 +9,7 @@
 // Text access for the workbench session sits on the byte-level stores in store.ts.
 
 import { idbGet, idbKeyValue, idbSet } from "./idb.ts";
-import { publishModels, readModels } from "./models.ts";
+import { type ModelFiles, publishModels, readModels } from "./models.ts";
 import { DirectoryStore, type FolderState, OverlayStore, type ProjectStore, type WriteMode, classifyFolder, snapshotOverlays } from "./store.ts";
 import { type ZipEntry, zipBlob } from "./zip.ts";
 
@@ -346,11 +346,6 @@ export async function persistStorage(): Promise<boolean> {
 // ---------- Models ----------
 
 const MODEL_FILES = ["detector.onnx", "recognizer.onnx"] as const;
-
-export interface ModelFiles {
-  readonly detector: File;
-  readonly recognizer: File;
-}
 
 /** The models copied into this browser's private storage, if both are present. */
 export async function cachedModels(): Promise<ModelFiles | null> {
