@@ -471,18 +471,14 @@ mod tests {
         assert!(words.iter().all(|w| w.confidence == 1.0));
     }
     #[test]
-    #[expect(
-        clippy::float_cmp,
-        reason = "saturated pixels normalize to exact values"
-    )]
     fn line_preprocessing_respects_aspect_ratio_and_bgr() {
         let red = RgbImage::from_pixel(600, 43, image::Rgb([255, 0, 0]));
         let (width, data) = preprocess(&red);
         assert_eq!(width, 704);
-        assert_eq!(data[0], -1.0);
-        assert_eq!(data[2 * 48 * width], 1.0);
+        assert_eq!(data[0].to_bits(), (-1.0_f32).to_bits());
+        assert_eq!(data[2 * 48 * width].to_bits(), 1.0_f32.to_bits());
         let (width, data) = preprocess(&RgbImage::from_pixel(2, 1, image::Rgb([255, 0, 0])));
         assert_eq!(width, 128);
-        assert_eq!(data[96], 0.0);
+        assert_eq!(data[96].to_bits(), 0.0_f32.to_bits());
     }
 }
