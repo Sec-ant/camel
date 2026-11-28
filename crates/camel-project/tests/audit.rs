@@ -5,10 +5,9 @@ use std::{
 };
 
 use camel_project::{
-    Error,
+    ApiKey, Error, Service,
     audit::audit,
     host::{Event, Host, HostError, HttpRequest, HttpResponse, WriteMode},
-    remote::{ApiKey, Service},
 };
 use futures::executor::block_on;
 use serde_json::json;
